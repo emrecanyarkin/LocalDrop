@@ -155,3 +155,13 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# LocalDrop yerel gizli bilgiler ve geçici aktarım verileri
+*.key
+*.pfx
+*.p12
+*.local.json
+secrets/
+certs/private/
+transfers/
+tmp/
