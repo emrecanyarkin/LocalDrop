@@ -1,3 +1,4 @@
+
 # Sender – WebRTC ve Dosya Gönderimi
 
 **Sorumlu:** Yaren Deniz Gündoğan  
@@ -122,7 +123,7 @@ Ortalama hız (Mbps) = (Dosya boyutu × 8) /
 Ayrıca maksimum gönderim kuyruğu boyutu ve kuyruk
 bekleme sayısı kaydedilir.
 
-## Yerel Test Sonuçları
+## Önceki sürümün yerel test sonuçları
 
 Testler aynı bilgisayarda, aynı tarayıcı sayfası içerisinde
 oluşturulan iki WebRTC bağlantı ucu ile gerçekleştirilmiştir.
@@ -155,9 +156,9 @@ bir alıcı bulunmaktadır.
 Geçici mesaj türleri:
 
 - MESSAGE
-- FILE_START
+- TMP_START
 - Binary dosya parçaları
-- FILE_END
+- TMP_END ve TMP_RECEIVED
 
 Bu yapı ortak protokol hazır olduğunda güncellenecektir.
 
@@ -212,3 +213,22 @@ doğrulaması henüz entegre edilmemiştir.
 - Rapor ve demo hazırlığı
 
 Ortak gereksinimler: [Proje bağlamı](../docs/AI_CONTEXT.md)
+## Güncel test sürümü
+
+1 bayt–100 MiB kabul edilir. İlerleme gönderim kuyruğunu gösterir.
+Gönderici ilk veri parçasından geçici TMP_RECEIVED yanıtına kadar ölçer.
+Bu yanıt bellekte boyut kontrolüdür. Kalıcı ACK, SHA-256 ve COMPLETE henüz yok.
+Önceki ölçümler yeni sürüme ait değildir.
+
+Aynı ağdaki iki bilgisayarda proje kökünde yukarıdaki Python komutunu ayrı ayrı çalıştırın.
+Her ikisinde http://127.0.0.1:8000/sender/manual-test.html açın.
+Gönderici teklif oluşturur, alıcı girişe yapıştırır ve yanıt oluşturur.
+Gönderici bu yanıtı girişe yapıştırıp uygular. SDP bilgisini yalnız test eşinizle paylaşın.
+Kanal açılınca gönderici art arda iki dosya göndersin. Her dosyayı yeni aktarımdan önce indirin.
+Tekrar bağlantı için iki sayfayı yenileyin. Bağlantı 10 saniyede ICE toplamayı bitiremezse hata verir.
+
+sendFile(file, channel, startIndex, onProgress) bir Promise döndürür.
+onProgress(kuyruğaEklenenParçaKonumu, toplamParça) çağrılır.
+startIndex 0 ile toplam parça sayısı arasında olmalıdır. Geçici alıcı ön ek saklamaz,
+bu nedenle test ekranları sıfırdan başlar. Gerçek devam için önceki parçalar,
+dosya kimliği ve alıcı durumu doğrulanmalıdır. Tek başına bu parametre devam sağlamaz.

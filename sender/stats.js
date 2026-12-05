@@ -1,3 +1,4 @@
+
 // WebRTC bağlantı istatistiklerini getir
 async function showStats() {
 
@@ -25,6 +26,11 @@ async function showStats() {
             }
         });
 
+        if (!selectedPair) {
+            const marked = [...stats.values()].filter(r =>
+                r.type === 'candidate-pair' && r.selected === true && r.state === 'succeeded');
+            if (marked.length === 1) selectedPair = marked[0];
+        }
         if (!selectedPair) {
             log("Seçilen ICE bağlantısı bulunamadı.");
             return;
@@ -55,8 +61,8 @@ async function showStats() {
         log("Yerel aday türü: " + local.candidateType);
         log("Uzak aday türü: " + remote.candidateType);
 
-        log("Yerel IP: " + (local.address || "Gizli"));
-        log("Uzak IP: " + (remote.address || "Gizli"));
+        log("Yerel IP: " + (local.address || local.ip || "Gizli"));
+        log("Uzak IP: " + (remote.address || remote.ip || "Gizli"));
 
         log("Yerel port: " + local.port);
         log("Uzak port: " + remote.port);

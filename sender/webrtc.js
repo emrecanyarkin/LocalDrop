@@ -1,3 +1,4 @@
+
 let sender;
 let receiver;
 let dataChannel;
@@ -13,31 +14,23 @@ function log(message) {
 }
 
 // ICE adaylarını bekle
-function waitForIce(peer) {
-    return new Promise(resolve => {
-
-        if (peer.iceGatheringState === "complete") {
-            resolve();
-            return;
+function waitForIce(peer, ms = 10000) {
+    return new Promise((resolve, reject) => {
+        function finish(error) {
+            clearTimeout(timer);
+            peer.removeEventListener('icegatheringstatechange', check);
+            if (error) reject(error);
+            else resolve();
         }
-
-        peer.addEventListener("icegatheringstatechange",
-            function check() {
-
-                if (peer.iceGatheringState === "complete") {
-
-                    peer.removeEventListener(
-                        "icegatheringstatechange", check
-                    );
-
-                    resolve();
-                }
-            }
-        );
+        function check() {
+            if (peer.iceGatheringState === 'complete') finish();
+        }
+        const timer = setTimeout(() => finish(new Error('ICE toplama zaman aşımı.')), ms);
+        peer.addEventListener('icegatheringstatechange', check);
+        check();
     });
 }
 
-// WebRTC bağlantısı
 async function connect() {
 
     connectButton.disabled = true;
@@ -57,7 +50,7 @@ async function connect() {
 
         dataChannel.onopen = () => {
 
-            log("DataChannel açıldı.");
+            log("DataChannel açıldı."); showStats();
             log("Bağlantı başarılı.");
 
             sendButton.disabled = false;
@@ -75,13 +68,7 @@ async function connect() {
         // Geçici test alıcısı
         receiver.ondatachannel = (event) => {
 
-            const receiveChannel = event.channel;
-
-            receiveChannel.binaryType = "arraybuffer";
-
-            receiveChannel.onmessage = (event) => {
-                handleReceivedData(event.data);
-            };
+            attachReceiver(event.channel);
         };
 
         // SDP Offer
