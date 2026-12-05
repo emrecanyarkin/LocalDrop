@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const { EventEmitter } = require('events');
-const { connectClient } = require('./ws');
+const WebSocket = require('ws');
 const { makeMessage, parseEnvelope } = require('./messages');
 
 function isSecureUrl(url) {
@@ -56,56 +56,69 @@ class SignalClient extends EventEmitter {
   stop() {
     this._stopped = true;
     clearTimeout(this._retryTimer);
-    if (this.ws) this.ws.close(1000, 'helper kapanıyor');
+    if (this.ws) {
+      if (this.ws.readyState === WebSocket.CONNECTING) this.ws.terminate();
+      else this.ws.close(1000, 'helper kapanıyor');
+    }
   }
 
   // S'ye mesaj gönderir. Kayıtlı değilse false döner.
   send(msg) {
-    if (!this.ws || !this.registered) return false;
-    return this.ws.send(JSON.stringify(msg));
+    if (!this.ws || !this.registered || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
   }
 
-  async _connect() {
+  _connect() {
     if (this._stopped) return;
-    let ws;
-    try {
-      ws = await connectClient(this.url, { ca: this.ca });
-    } catch (err) {
-      this.emit('error', err);
-      return this._scheduleRetry(err.message);
-    }
-    if (this._stopped) return ws.close();
 
+    // ca: yalnızca ekibin rootCA.pem'ine güvenilir. Sertifika doğrulaması açık kalır.
+    // S'nin 10 sn'lik WebSocket ping'lerine ws paketi otomatik pong verir.
+    const ws = new WebSocket(this.url, {
+      ca: this.ca,
+      handshakeTimeout: 10000,
+      maxPayload: 256 * 1024,
+    });
     this.ws = ws;
     this.registered = false;
+    let timer = null;
 
-    const timer = setTimeout(() => {
-      if (!this.registered) {
-        this.emit('error', new Error('REGISTERED zamanında gelmedi'));
-        ws.close(1000, 'kayıt zaman aşımı');
-      }
-    }, this.registerTimeoutMs);
+    ws.on('open', () => {
+      timer = setTimeout(() => {
+        if (!this.registered) {
+          this.emit('error', new Error('REGISTERED zamanında gelmedi'));
+          ws.close(1000, 'kayıt zaman aşımı');
+        }
+      }, this.registerTimeoutMs);
 
-    ws.on('message', (text) => this._onMessage(text));
-    ws.on('error', (err) => this.emit('error', err));
-    ws.on('close', (code, reason) => {
-      clearTimeout(timer);
-      const wasRegistered = this.registered;
-      this.registered = false;
-      this.ws = null;
-      if (wasRegistered) this.emit('disconnected', reason || `kod ${code}`);
-      this._scheduleRetry(reason || `kod ${code}`);
+      // deviceToken yalnızca bu mesajda S'ye gider; asla log'a yazılmaz.
+      ws.send(
+        JSON.stringify(
+          makeMessage('REGISTER', this.deviceId, {
+            displayName: this.displayName,
+            deviceToken: this.deviceToken,
+          }),
+        ),
+      );
     });
 
-    // deviceToken yalnızca bu mesajda S'ye gider; asla log'a yazılmaz.
-    ws.send(
-      JSON.stringify(
-        makeMessage('REGISTER', this.deviceId, {
-          displayName: this.displayName,
-          deviceToken: this.deviceToken,
-        }),
-      ),
-    );
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      this._onMessage(data.toString('utf8'));
+    });
+
+    // Bağlantı kurulamazsa da önce 'error', sonra 'close' gelir.
+    ws.on('error', (err) => this.emit('error', err));
+
+    ws.on('close', (code, reasonBuf) => {
+      clearTimeout(timer);
+      const reason = reasonBuf.toString() || `kod ${code}`;
+      const wasRegistered = this.registered;
+      this.registered = false;
+      if (this.ws === ws) this.ws = null;
+      if (wasRegistered) this.emit('disconnected', reason);
+      this._scheduleRetry(reason);
+    });
   }
 
   _onMessage(text) {

@@ -20,7 +20,12 @@ UDP keşfi, localhost sunucusu, Origin/tabToken kontrollü köprü; daha sonra m
 
 ## Gereksinim
 
-- Node.js 22 veya üstü. Ek paket gerekmez (yalnızca Node'un kendi modülleri).
+- Node.js 22 veya üstü.
+- `ws` paketi (8.23.1, Emrecan'ın S'siyle aynı sürüm). İlk kurulumda proje kök klasöründe bir kez:
+  ```bash
+  npm install --prefix helper
+  ```
+  `helper/node_modules/` repoya eklenmez.
 
 ## Dosyalar
 
@@ -29,7 +34,6 @@ UDP keşfi, localhost sunucusu, Origin/tabToken kontrollü köprü; daha sonra m
 | `src/discovery-utils.js` | UDP mesaj oluşturma/çözme, broadcast hesabı, arayüz seçimi |
 | `src/discovery.js` | `Discovery`: UDP soketi, HELLO zamanlayıcısı, eş listesi, zaman aşımı |
 | `src/discovery-demo.js` | Yalnızca UDP keşfini terminalde deneme programı |
-| `src/ws.js` | Küçük WebSocket uygulaması (sunucu + istemci, ws/wss) |
 | `src/messages.js` | Ortak JSON zarfı oluşturma ve zarf kontrolü |
 | `src/signal-client.js` | S'ye WSS bağlantısı, REGISTER, yeniden bağlanma |
 | `src/bridge-server.js` | localhost HTTP sunucusu, `/tab-token`, `/bridge` köprüsü |
@@ -37,12 +41,15 @@ UDP keşfi, localhost sunucusu, Origin/tabToken kontrollü köprü; daha sonra m
 | `src/make-config.js` | `config.local.json` oluşturur (kalıcı deviceId ile) |
 | `public/index.html` | Köprüyü ve eş listesini gösteren test sayfası |
 | `config.example.json` | Yapılandırma örneği (gizli bilgi içermez) |
-| `package.json` | Yalnızca `"type": "commonjs"`: kök klasöre ES Modules ayarı eklense bile helper'ın `require` kullanan dosyaları bozulmaz |
+| `package.json`, `package-lock.json` | `ws` bağımlılığı ve `"type": "commonjs"` (kök klasöre ES Modules ayarı eklense bile helper bozulmaz) |
 | `test/*.test.js` | Birim ve entegrasyon testleri |
 
 ## Çalıştırma (proje kök klasöründe)
 
 ```bash
+# 0) Bağımlılığı kur (bir kez)
+npm install --prefix helper
+
 # Testler
 node --test "helper/test/*.test.js"
 
@@ -70,10 +77,10 @@ node helper/src/discovery-demo.js --name "Zeynep Mac" [--iface en0]
 | `port` | Varsayılan 8787 |
 | `signallingUrl` | Örn. `wss://S_IP:8443/signal`. **Yalnızca `wss://` kabul edilir**; `ws://` verilirse program başlamaz (token şifresiz gitmesin diye). Boşsa S'ye bağlanılmaz. |
 | `deviceToken` | 64 hex, Emrecan'dan gelir. **Gizli: paylaşma, repoya ekleme.** |
-| `caFile` | `rootCA.pem` yolu (özel anahtar değil) |
+| `caFile` | `rootCA.pem` yolu, config dosyasına göre (örn. `certs/rootCA.pem`). Özel anahtar değildir; Emrecan'dan gelir. |
 | `staticDir` | Boşsa `helper/public`. Ela'nın arayüzü hazır olunca `../ui` yapılabilir. |
 
-`config.local.json`, `helper/.gitignore` ile repodan dışarıda tutulur.
+`config.local.json`, `certs/` ve `node_modules/`, `helper/.gitignore` ile repodan dışarıda tutulur.
 
 ## Davranış
 
@@ -95,7 +102,7 @@ node helper/src/discovery-demo.js --name "Zeynep Mac" [--iface en0]
 ### S istemcisi
 - Yalnızca `wss://` adresine bağlanır; `ws://` reddedilir. Bağlantı `caFile` ile doğrulanır, sertifika doğrulaması kapatılmaz.
 - Bağlanınca `REGISTER { displayName, deviceToken }`; `REGISTERED.registeredDeviceId` kendi deviceId ile eşleşmezse bağlantı kapatılır.
-- S'nin WebSocket ping'lerine otomatik pong verilir. Kopmada 1, 2, 4, 8, 10 sn aralıklarla yeniden bağlanır.
+- S her 10 sn'de WebSocket ping çerçevesi gönderir (JSON ping yok); `ws` istemcisi otomatik pong verir. S, 30 sn pong gelmezse oturumu temizler. Kopmada 1, 2, 4, 8, 10 sn aralıklarla yeniden bağlanır.
 - `deviceToken` log'a yazılmaz.
 
 ## Diğer modüller için arayüz (öneri, ekipçe henüz kararlaştırılmadı)
@@ -134,18 +141,16 @@ await d.start();
 1. **tabToken yöntemi** (AI_CONTEXT açık nokta 4): Buradaki `/tab-token` yöntemi öneridir.
 2. **LOCAL_HELLO'da deviceId:** Sayfa kendi deviceId'sini LOCAL_READY'den önce bilmiyor. Şu an LOCAL_HELLO'da `deviceId: null` kabul ediliyor (bilinçli başlangıç istisnası). Ekip sözleşmesine yazılmalı.
 3. **`SIGNAL_UNAVAILABLE` hata kodu:** S'ye bağlı değilken sayfaya dönen kod. Protokolde yok, öneri.
-4. **S'nin ping yöntemi:** WebSocket ping çerçevesi varsayıldı. JSON ping mesajı kullanılacaksa eklenmeli.
-5. **Mesaj doğrulaması:** Yalnızca zarf kontrol ediliyor. Ela'nın `shared/` doğrulayıcısı gelince payload kontrolü ona bırakılacak.
-6. **WebSocket kütüphanesi:** Dış paket eklememek için `src/ws.js` yazıldı. Emrecan'ın S'si `ws` paketini kullanıyor; helper'ın da `ws`'ye geçmesi önerildi. Paketin hangi package.json'a ekleneceği Emrecan'la netleşince geçilecek.
-7. **UUID biçimi:** Küçük harfli kanonik UUID kabul ediliyor.
+4. **Mesaj doğrulaması:** Yalnızca zarf kontrol ediliyor. Ela'nın `shared/` doğrulayıcısı gelince payload kontrolü ona bırakılacak.
+5. **UUID biçimi:** Küçük harfli kanonik UUID kabul ediliyor.
 
 ## Test sonuçları
 
-- Birim + entegrasyon testleri: 27/27 geçti (Node 22, Linux). Önceki 24 testlik sürüm macOS'ta (Node 26) da geçti; Emrecan da 24/24 doğruladı.
-  - WebSocket uygulaması Node'un kendi WebSocket istemcisiyle uyumlu (140 KB mesaj dahil).
+- Birim + entegrasyon testleri: 28/28 geçti (Node 22, Linux; `ws` paketiyle). Önceki 27 testlik sürüm macOS'ta (Node 26) geçti; Emrecan 24 testlik sürümü doğruladı.
   - Host/Origin/token kontrolleri, token tekrar kullanımı, LOCAL_HELLO zaman aşımı, klasör dışına çıkma denemesi.
   - Sahte WSS sunucusuyla: rootCA ile kayıt, güvenilmeyen sertifikanın reddi, yanlış token.
-  - `ws://` sinyalleşme adresinin reddi; LOCAL_HELLO'da eksik/hatalı ortak alanların reddi.
+  - `ws://` sinyalleşme adresinin reddi; LOCAL_HELLO'da eksik/hatalı ortak alanların reddi; ikili mesajın reddi.
+  - S'nin WebSocket ping'ine pong verilmesi.
 - Emrecan'ın denemesi (9009ac3, tek bilgisayar, gerçek S): iki helper köprüsü S'ye bağlandı; REGISTER → FILE_OFFER → ACCEPT → SDP/ICE → CANCEL akışı geçti.
 - **Yapılacak:**
   - En az 3 eşle fiziksel LAN denemesi; katılma ≤ 4 sn, ayrılma ≤ 8 sn ölçümü.

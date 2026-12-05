@@ -22,7 +22,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { acceptUpgrade } = require('./ws');
+const { WebSocketServer } = require('ws');
 const { TAB_TO_SIGNAL, CONTROL_MAX_BYTES, makeMessage, makeError, parseEnvelope } = require('./messages');
 const { isUuid } = require('./discovery-utils');
 
@@ -57,6 +57,9 @@ class HelperServer {
     this.tokenTtlMs = tokenTtlMs;
     this.helloTimeoutMs = helloTimeoutMs;
 
+    // noServer: bağlantıyı kendi HTTP sunucumuzda Host/Origin kontrolünden SONRA kabul ediyoruz.
+    // maxPayload: SDP sınırı 128 KiB; daha büyük mesajlar bağlantıyı kapatır.
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
     this.tokens = new Map(); // token -> son geçerlilik zamanı (ms)
     this.tabs = new Set(); // LOCAL_READY almış bağlantılar
     this.server = null;
@@ -91,7 +94,8 @@ class HelperServer {
   stop() {
     this.discovery?.off('peers-changed', this._onPeers);
     this.signal?.off('message', this._onSignal);
-    for (const ws of this.tabs) ws.close(1001, 'helper kapanıyor');
+    for (const ws of this.wss.clients) ws.terminate();
+    this.wss.close();
     return new Promise((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
   }
 
@@ -180,15 +184,18 @@ class HelperServer {
 
   _onUpgrade(req, socket, head) {
     const url = new URL(req.url, 'http://x');
-    const reject = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+    const reject = (status) => {
+      socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+    };
 
     if (url.pathname !== '/bridge') return reject('404 Not Found');
     if (!this.allowedHosts.has(req.headers.host)) return reject('403 Forbidden');
     if (!this.allowedOrigins.has(req.headers.origin)) return reject('403 Forbidden');
 
-    const ws = acceptUpgrade(req, socket, head);
-    if (!ws) return;
+    this.wss.handleUpgrade(req, socket, head, (ws) => this._onBridge(ws));
+  }
 
+  _onBridge(ws) {
     let ready = false;
     const helloTimer = setTimeout(() => {
       if (!ready) ws.close(1008, 'LOCAL_HELLO gelmedi');
@@ -200,7 +207,12 @@ class HelperServer {
       this.tabs.delete(ws);
     });
 
-    ws.on('message', (text) => {
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) {
+        ws.close(1003, 'yalnızca metin mesajı');
+        return;
+      }
+      const text = data.toString('utf8');
       if (!ready) {
         if (!this._checkHello(text)) {
           ws.close(1008, 'geçersiz LOCAL_HELLO');
@@ -268,7 +280,7 @@ class HelperServer {
 
   _broadcast(msg) {
     const text = JSON.stringify(msg);
-    for (const ws of this.tabs) ws.send(text);
+    for (const ws of this.tabs) if (ws.readyState === ws.OPEN) ws.send(text);
   }
 }
 

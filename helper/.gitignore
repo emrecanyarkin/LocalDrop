@@ -1,3 +1,5 @@
 # Gizli deviceToken içerir; repoya eklenmez
 config.local.json
 .DS_Store
+node_modules/
+certs/

@@ -13,7 +13,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 
-const { acceptUpgrade, connectClient } = require('../src/ws');
+const WS = require('ws');
 const { HelperServer } = require('../src/bridge-server');
 const { SignalClient } = require('../src/signal-client');
 const { makeMessage } = require('../src/messages');
@@ -43,8 +43,8 @@ function waitFor(emitter, event, predicate = () => true, ms = 3000) {
 function collector(ws) {
   const queue = [];
   const em = new EventEmitter();
-  ws.on('message', (text) => {
-    queue.push(JSON.parse(text));
+  ws.on('message', (data) => {
+    queue.push(JSON.parse(data.toString()));
     em.emit('msg');
   });
   return async function nextMsg(type, ms = 3000) {
@@ -88,9 +88,15 @@ async function startHelper({ signalSendResult = true } = {}) {
   return { server, port, discovery, signal };
 }
 
-async function openBridge(port, origin = `http://127.0.0.1:${port}`) {
-  return connectClient(`ws://127.0.0.1:${port}/bridge`, {
-    headers: { Origin: origin, Host: `127.0.0.1:${port}` },
+function openBridge(port, origin = `http://127.0.0.1:${port}`) {
+  return new Promise((resolve, reject) => {
+    const ws = new WS(`ws://127.0.0.1:${port}/bridge`, { origin });
+    ws.once('open', () => resolve(ws));
+    ws.once('unexpected-response', (req, res) => {
+      reject(new Error(`HTTP ${res.statusCode}`));
+      req.destroy();
+    });
+    ws.once('error', reject);
   });
 }
 
@@ -113,34 +119,6 @@ async function readyBridge(port) {
   const list = await next('PEER_LIST');
   return { ws, next, ready, list };
 }
-
-// ---- WebSocket uygulaması ----
-
-test('WebSocket: Node\'un kendi istemcisiyle uyumlu (büyük mesaj dahil)', async () => {
-  const server = http.createServer();
-  server.on('upgrade', (req, socket, head) => {
-    const ws = acceptUpgrade(req, socket, head);
-    ws.on('message', (t) => ws.send(t)); // yankı
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
-
-  const client = new WebSocket(`ws://127.0.0.1:${port}/`);
-  await new Promise((r, j) => {
-    client.onopen = r;
-    client.onerror = j;
-  });
-  const big = 'ş'.repeat(70000); // 140 KB, 64-bit uzunluk alanı
-  for (const text of ['merhaba', 'x'.repeat(300), big]) {
-    const echoed = await new Promise((r) => {
-      client.onmessage = (ev) => r(ev.data);
-      client.send(text);
-    });
-    assert.strictEqual(echoed, text);
-  }
-  client.close();
-  await new Promise((r) => server.close(r));
-});
 
 // ---- HTTP sunucusu ----
 
@@ -310,9 +288,10 @@ const TOKEN = 'b'.repeat(64);
 // Basit sahte S: REGISTER'ı kontrol eder, REGISTERED döner; diğer mesajları geri yollar.
 async function startFakeS() {
   const server = https.createServer({ key: certs.key, cert: certs.cert });
-  server.on('upgrade', (req, socket, head) => {
-    const ws = acceptUpgrade(req, socket, head);
-    ws.on('message', (text) => {
+  const wss = new WS.WebSocketServer({ server });
+  wss.on('connection', (ws) => {
+    ws.on('message', (data) => {
+      const text = data.toString();
       const m = JSON.parse(text);
       if (m.type === 'REGISTER') {
         if (m.payload.deviceToken !== TOKEN) {
@@ -427,5 +406,39 @@ test('bridge: LOCAL_HELLO ortak alanları eksik/hatalıysa bağlantı kapanır',
     await next('LOCAL_READY');
     ws.close();
   }
+  await server.stop();
+});
+
+test('S istemcisi: S\'nin WebSocket ping\'ine pong verir (Emrecan\'ın heartbeat yöntemi)', { skip: !certs && 'openssl yok' }, async () => {
+  const server = https.createServer({ key: certs.key, cert: certs.cert });
+  const wss = new WS.WebSocketServer({ server });
+  const gotPong = new Promise((resolve) => {
+    wss.on('connection', (ws) => {
+      ws.on('pong', () => resolve(true));
+      ws.on('message', (data) => {
+        const m = JSON.parse(data.toString());
+        if (m.type === 'REGISTER') {
+          ws.send(JSON.stringify(makeMessage('REGISTERED', crypto.randomUUID(), { registeredDeviceId: m.deviceId, sessionId: crypto.randomUUID(), heartbeatMs: 10000 })));
+          ws.ping();
+        }
+      });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const c = new SignalClient({ url: `wss://127.0.0.1:${server.address().port}/signal`, ca: certs.ca, deviceId: OWN, deviceToken: TOKEN, displayName: 'Zeynep' });
+  c.on('error', () => {});
+  c.start();
+  assert.strictEqual(await gotPong, true);
+  c.stop();
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+});
+
+test('bridge: ikili (binary) mesaj kabul edilmez', async () => {
+  const { server, port } = await startHelper();
+  const ws = await openBridge(port);
+  ws.send(Buffer.from([1, 2, 3]));
+  const [code] = await waitFor(ws, 'close');
+  assert.strictEqual(code, 1003);
   await server.stop();
 });
