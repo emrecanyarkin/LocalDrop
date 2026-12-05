@@ -1,0 +1,4 @@
+# Bu klasörün tamamı yerel deney sırrı içerir; public repoya girmez.
+local/
+node_modules/
+*.log
