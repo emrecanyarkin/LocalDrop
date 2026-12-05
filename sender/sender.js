@@ -10,13 +10,19 @@ const progress = document.getElementById("progress");
 const percentage = document.getElementById("percentage");
 const download = document.getElementById("download");
 
-// Geçici test alıcısının değişkenleri
+// Geçici test alıcısı
 let receivedChunks = [];
 let receivedSize = 0;
 let fileInfo = null;
 let downloadURL = null;
 
-// Gönderim kuyruğunun boşalmasını bekle
+// Aktarım istatistikleri
+let transferStartTime = 0;
+let bufferWaitCount = 0;
+let maxBufferedAmount = 0;
+let transferInProgress = false;
+
+// Kuyruğun boşalmasını bekle
 function waitForBuffer(channel) {
 
     return new Promise((resolve, reject) => {
@@ -30,6 +36,8 @@ function waitForBuffer(channel) {
             resolve();
             return;
         }
+
+        bufferWaitCount++;
 
         channel.bufferedAmountLowThreshold = LOW_WATER_MARK;
 
@@ -59,6 +67,41 @@ function waitForBuffer(channel) {
     });
 }
 
+// Aktarım sonuçlarını hesapla
+function calculateTransferStats(fileSize) {
+
+    const endTime = performance.now();
+
+    const duration = (endTime - transferStartTime) / 1000;
+
+    const speedMbps = duration > 0
+        ? (fileSize * 8) / (duration * 1000000)
+        : 0;
+
+    const sizeMiB = fileSize / (1024 * 1024);
+
+    log("----------------------------");
+    log("AKTARIM İSTATİSTİKLERİ");
+    log("----------------------------");
+
+    log("Dosya boyutu: " +
+        sizeMiB.toFixed(2) + " MiB");
+
+    log("Aktarım süresi: " +
+        duration.toFixed(4) + " saniye");
+
+    log("Ortalama hız: " +
+        speedMbps.toFixed(2) + " Mbps");
+
+    log("Kuyruk bekleme sayısı: " +
+        bufferWaitCount);
+
+    log("En yüksek kuyruk boyutu: " +
+        maxBufferedAmount + " bayt");
+
+    log("----------------------------");
+}
+
 // Dosya gönderme
 async function sendFile() {
 
@@ -69,15 +112,24 @@ async function sendFile() {
         return;
     }
 
+    if (transferInProgress) {
+        log("Devam eden bir aktarım var.");
+        return;
+    }
+
     if (dataChannel?.readyState !== "open") {
         log("Bağlantı açık değil.");
         return;
     }
 
+    transferInProgress = true;
     fileButton.disabled = true;
 
     progress.value = 0;
     percentage.textContent = "%0";
+
+    bufferWaitCount = 0;
+    maxBufferedAmount = 0;
 
     const totalChunks = Math.ceil(
         file.size / CHUNK_SIZE
@@ -89,6 +141,8 @@ async function sendFile() {
         log("Dosya: " + file.name);
         log("Boyut: " + file.size + " bayt");
         log("Toplam parça: " + totalChunks);
+
+        transferStartTime = performance.now();
 
         // Dosya bilgilerini gönder
         dataChannel.send(JSON.stringify({
@@ -121,6 +175,11 @@ async function sendFile() {
 
             dataChannel.send(chunk);
 
+            maxBufferedAmount = Math.max(
+                maxBufferedAmount,
+                dataChannel.bufferedAmount
+            );
+
             const percent = Math.floor(
                 ((i + 1) / totalChunks) * 100
             );
@@ -129,7 +188,6 @@ async function sendFile() {
             percentage.textContent = "%" + percent;
         }
 
-        // Gönderim sonu
         dataChannel.send(JSON.stringify({
             type: "FILE_END"
         }));
@@ -143,7 +201,7 @@ async function sendFile() {
 
         log("Gönderim hatası: " + error.message);
 
-    } finally {
+        transferInProgress = false;
 
         fileButton.disabled =
             dataChannel.readyState !== "open";
@@ -189,6 +247,8 @@ function handleReceivedData(data) {
                 receivedChunks.length === fileInfo.totalChunks
             ) {
 
+                calculateTransferStats(receivedSize);
+
                 const blob = new Blob(receivedChunks, {
                     type: fileInfo.mime
                 });
@@ -209,6 +269,11 @@ function handleReceivedData(data) {
 
             receivedChunks = [];
             fileInfo = null;
+
+            transferInProgress = false;
+
+            fileButton.disabled =
+                dataChannel.readyState !== "open";
         }
 
     } else if (fileInfo) {
