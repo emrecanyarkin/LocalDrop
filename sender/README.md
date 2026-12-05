@@ -232,3 +232,53 @@ onProgress(kuyruğaEklenenParçaKonumu, toplamParça) çağrılır.
 startIndex 0 ile toplam parça sayısı arasında olmalıdır. Geçici alıcı ön ek saklamaz,
 bu nedenle test ekranları sıfırdan başlar. Gerçek devam için önceki parçalar,
 dosya kimliği ve alıcı durumu doğrulanmalıdır. Tek başına bu parametre devam sağlamaz.
+## Helper Entegrasyonu ve Ek Testler (05.12.2026)
+
+### Tamamlanan Geliştirmeler
+
+- Helper ile /tab-token ve /bridge üzerinden bağlantı kurulması.
+- LOCAL_HELLO, LOCAL_READY ve PEER_LIST mesajlarının işlenmesi.
+- Cihaz kimliğinin ve ağdaki cihaz listesinin alınması.
+- Bağlantı için 10 saniyelik zaman aşımı kontrolü.
+- Bağlantı koptuğunda otomatik yeniden bağlanma.
+- 1, 2, 4, 8 ve en fazla 10 saniyelik yeniden deneme aralıkları.
+- Bağlantı koptuğunda cihaz kimliğinin ve cihaz listesinin temizlenmesi.
+- Açıklayıcı bağlantı hata mesajları.
+
+### Otomatik Test Sonuçları
+
+Test komutu:
+
+`node --test sender/sender.test.cjs`
+
+| Test grubu | Sonuç |
+|---|---|
+| Dosya boyutu kontrolleri | 2/2 |
+| Başlangıç indeksi kontrolleri | 3/3 |
+| Dosya parçalama kontrolleri | 4/4 |
+| Zaman aşımı ve token yenileme | 1/1 |
+| Cihaz listesi ve yeniden bağlantı | 1/1 |
+| Toplam | 11/11 başarılı |
+
+### Gerçek Yerel Helper Testi
+
+Helper servisi durdurulduğunda bağlantının koptuğu
+algılandı ve otomatik yeniden bağlantı denemeleri başladı.
+
+Helper yeniden başlatıldığında tarayıcı sayfası
+yenilenmeden bağlantı başarıyla kuruldu.
+LOCAL_READY ve PEER_LIST mesajları tekrar alındı.
+
+Bu test yerel tarayıcı-helper bağlantısını doğrulamaktadır.
+Signaling sunucusuyla uçtan uca bağlantı ve iki fiziksel
+bilgisayar arasındaki aktarım henüz test edilmemiştir.
+
+### Kalan Entegrasyon İşleri
+
+- FILE_OFFER, ACCEPT ve REJECT mesajları.
+- Helper ve signaling üzerinden otomatik SDP/ICE aktarımı.
+- Ortak CHUNK formatı ve SHA-256 entegrasyonu.
+- ACK, RESUME_STATE ve COMPLETE entegrasyonu.
+- Kalıcı ACK üzerinden aktarım süresi ölçümü.
+- İki fiziksel bilgisayar arasında dosya aktarımı.
+- Wireshark ve PCAP trafik analizi.
