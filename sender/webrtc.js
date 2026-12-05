@@ -6,14 +6,16 @@ const connectButton = document.getElementById("connect");
 const sendButton = document.getElementById("send");
 const messageInput = document.getElementById("message");
 const logs = document.getElementById("logs");
+const fileButton = document.getElementById("sendFile");
 
 function log(message) {
     logs.textContent += message + "\n";
 }
 
-// ICE adaylarının toplanmasını bekle
+// ICE adaylarını bekle
 function waitForIce(peer) {
     return new Promise(resolve => {
+
         if (peer.iceGatheringState === "complete") {
             resolve();
             return;
@@ -21,10 +23,13 @@ function waitForIce(peer) {
 
         peer.addEventListener("icegatheringstatechange",
             function check() {
+
                 if (peer.iceGatheringState === "complete") {
+
                     peer.removeEventListener(
                         "icegatheringstatechange", check
                     );
+
                     resolve();
                 }
             }
@@ -32,45 +37,56 @@ function waitForIce(peer) {
     });
 }
 
-// WebRTC bağlantısını kur
+// WebRTC bağlantısı
 async function connect() {
 
     connectButton.disabled = true;
 
     try {
-        sender = new RTCPeerConnection({iceServers: []});
-        receiver = new RTCPeerConnection({iceServers: []});
+
+        sender = new RTCPeerConnection({ iceServers: [] });
+        receiver = new RTCPeerConnection({ iceServers: [] });
 
         log("Gönderici ve alıcı oluşturuldu.");
 
-        // Güvenilir ve sıralı veri kanalı
         dataChannel = sender.createDataChannel("LocalDrop", {
             ordered: true
         });
 
+        dataChannel.binaryType = "arraybuffer";
+
         dataChannel.onopen = () => {
+
             log("DataChannel açıldı.");
             log("Bağlantı başarılı.");
+
             sendButton.disabled = false;
+            fileButton.disabled = false;
         };
 
         dataChannel.onclose = () => {
-            log("DataChannel kapandı.");
+
+            log("Bağlantı kapandı.");
+
             sendButton.disabled = true;
+            fileButton.disabled = true;
         };
 
-        // Alıcı tarafı
+        // Geçici test alıcısı
         receiver.ondatachannel = (event) => {
 
             const receiveChannel = event.channel;
 
+            receiveChannel.binaryType = "arraybuffer";
+
             receiveChannel.onmessage = (event) => {
-                log("Alınan mesaj: " + event.data);
+                handleReceivedData(event.data);
             };
         };
 
-        // SDP Offer oluştur
+        // SDP Offer
         const offer = await sender.createOffer();
+
         await sender.setLocalDescription(offer);
         await waitForIce(sender);
 
@@ -80,8 +96,9 @@ async function connect() {
             sender.localDescription
         );
 
-        // SDP Answer oluştur
+        // SDP Answer
         const answer = await receiver.createAnswer();
+
         await receiver.setLocalDescription(answer);
         await waitForIce(receiver);
 
@@ -94,9 +111,12 @@ async function connect() {
         log("SDP ve ICE bilgileri paylaşıldı.");
 
     } catch (error) {
+
         log("Hata: " + error.message);
+
         sender?.close();
         receiver?.close();
+
         connectButton.disabled = false;
     }
 }
@@ -106,13 +126,17 @@ function sendMessage() {
 
     const message = messageInput.value;
 
-    if (message.trim() === "") {
-        return;
-    }
+    if (message.trim() === "") return;
 
     if (dataChannel?.readyState === "open") {
-        dataChannel.send(message);
+
+        dataChannel.send(JSON.stringify({
+            type: "MESSAGE",
+            text: message
+        }));
+
         log("Gönderilen mesaj: " + message);
+
         messageInput.value = "";
     }
 }
