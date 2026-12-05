@@ -23,7 +23,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { acceptUpgrade } = require('./ws');
-const { TAB_TO_SIGNAL, makeMessage, makeError, parseEnvelope } = require('./messages');
+const { TAB_TO_SIGNAL, CONTROL_MAX_BYTES, makeMessage, makeError, parseEnvelope } = require('./messages');
+const { isUuid } = require('./discovery-utils');
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -216,23 +217,28 @@ class HelperServer {
     });
   }
 
-  // LOCAL_HELLO'yu kontrol eder. Sayfa kendi deviceId'sini henüz bilmediği için
-  // bu mesajda deviceId alanı zorunlu tutulmaz (ortak protokolde netleştirilmeli).
+  // LOCAL_HELLO'yu kontrol eder. Ortak zarf alanlarının hepsi kontrol edilir:
+  //   v=1, type, messageId (UUID), transferId=null, payload nesne, tabToken 64 hex.
+  // deviceId: Sayfa kendi deviceId'sini LOCAL_READY'den önce bilmediği için
+  // yalnızca bu mesajda null kabul edilir (bilerek konmuş başlangıç istisnası,
+  // ekip sözleşmesinde netleştirilmeli). null değilse bu cihazın deviceId'si olmalı.
   _checkHello(text) {
+    if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > CONTROL_MAX_BYTES) return false;
     let msg;
     try {
       msg = JSON.parse(text);
     } catch {
       return false;
     }
-    return (
-      msg &&
-      msg.v === 1 &&
-      msg.type === 'LOCAL_HELLO' &&
-      msg.payload &&
-      typeof msg.payload === 'object' &&
-      this._useToken(msg.payload.tabToken)
-    );
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return false;
+    if (msg.v !== 1 || msg.type !== 'LOCAL_HELLO') return false;
+    if (!isUuid(msg.messageId)) return false;
+    if (msg.transferId !== null) return false;
+    if (msg.deviceId !== null && msg.deviceId !== this.ownDeviceId) return false;
+    const p = msg.payload;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+    if (typeof p.tabToken !== 'string' || !/^[0-9a-f]{64}$/.test(p.tabToken)) return false;
+    return this._useToken(p.tabToken);
   }
 
   _fromTab(ws, text) {

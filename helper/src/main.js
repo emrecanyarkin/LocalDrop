@@ -11,7 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Discovery } = require('./discovery');
-const { SignalClient } = require('./signal-client');
+const { SignalClient, isSecureUrl } = require('./signal-client');
 const { HelperServer } = require('./bridge-server');
 const { isUuid } = require('./discovery-utils');
 
@@ -24,6 +24,7 @@ function loadConfig(file) {
     errors.push('displayName 1-64 karakter olmalı');
   }
   if (cfg.signallingUrl) {
+    if (!isSecureUrl(cfg.signallingUrl)) errors.push('signallingUrl wss:// ile başlamalı (token şifresiz gönderilmez)');
     if (!/^[0-9a-f]{64}$/.test(cfg.deviceToken || '')) errors.push('deviceToken 64 hex karakter olmalı');
     if (!cfg.caFile) errors.push('caFile (rootCA.pem yolu) gerekli');
   }

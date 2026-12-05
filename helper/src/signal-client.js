@@ -17,9 +17,22 @@ const { EventEmitter } = require('events');
 const { connectClient } = require('./ws');
 const { makeMessage, parseEnvelope } = require('./messages');
 
+function isSecureUrl(url) {
+  try {
+    return new URL(url).protocol === 'wss:';
+  } catch {
+    return false;
+  }
+}
+
 class SignalClient extends EventEmitter {
   constructor({ url, caFile, ca, deviceId, deviceToken, displayName, registerTimeoutMs = 10000 }) {
     super();
+    // deviceToken şifresiz gitmesin diye S bağlantısında YALNIZCA wss:// kabul edilir.
+    // (Yerel /bridge ws:// kalabilir; o yalnızca 127.0.0.1 üzerinde.)
+    if (!isSecureUrl(url)) {
+      throw new Error(`S adresi wss:// ile başlamalı (verilen: ${url})`);
+    }
     this.url = url;
     this.ca = ca ?? (caFile ? fs.readFileSync(caFile) : undefined);
     this.deviceId = deviceId;
@@ -135,4 +148,4 @@ class SignalClient extends EventEmitter {
   }
 }
 
-module.exports = { SignalClient };
+module.exports = { SignalClient, isSecureUrl };

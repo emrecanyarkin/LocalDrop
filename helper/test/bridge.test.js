@@ -374,3 +374,58 @@ test('S istemcisi: yanlış token ile kayıt olmaz', { skip: !certs && 'openssl 
   await new Promise((r) => server.close(r));
 });
 
+
+// ---- Emrecan'ın incelemesinden gelen düzeltmeler ----
+
+test('S istemcisi: yalnızca wss:// kabul edilir (token şifresiz gitmez)', () => {
+  const base = { ca: undefined, deviceId: OWN, deviceToken: TOKEN, displayName: 'Zeynep' };
+  for (const url of ['ws://192.168.1.10:8443/signal', 'http://192.168.1.10:8443/signal', 'bozuk-adres', '']) {
+    assert.throws(() => new SignalClient({ ...base, url }), /wss:\/\//, url);
+  }
+  assert.doesNotThrow(() => new SignalClient({ ...base, url: 'wss://192.168.1.10:8443/signal' }));
+});
+
+test('yapılandırma: ws:// sinyalleşme adresi reddedilir', () => {
+  const { loadConfig } = require('../src/main');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ld-cfg-'));
+  const file = path.join(dir, 'c.json');
+  fs.writeFileSync(file, JSON.stringify({
+    deviceId: OWN, displayName: 'Zeynep', signallingUrl: 'ws://192.168.1.10:8443/signal',
+    deviceToken: TOKEN, caFile: 'rootCA.pem',
+  }));
+  assert.throws(() => loadConfig(file), /wss:\/\//);
+});
+
+test('bridge: LOCAL_HELLO ortak alanları eksik/hatalıysa bağlantı kapanır', async () => {
+  const { server, port } = await startHelper();
+  const base = (token) => ({ v: 1, type: 'LOCAL_HELLO', messageId: crypto.randomUUID(), deviceId: null, transferId: null, payload: { tabToken: token } });
+  const bad = [
+    (m) => delete m.messageId,
+    (m) => (m.messageId = 'uuid-degil'),
+    (m) => delete m.transferId,
+    (m) => (m.transferId = crypto.randomUUID()),
+    (m) => (m.deviceId = OTHER), // başka cihazın kimliği
+    (m) => (m.v = 2),
+    (m) => (m.payload = []),
+    (m) => (m.payload.tabToken = 'kisa'),
+  ];
+  for (const change of bad) {
+    const m = base(await getToken(port));
+    change(m);
+    const ws = await openBridge(port);
+    ws.send(JSON.stringify(m));
+    const [code] = await waitFor(ws, 'close');
+    assert.strictEqual(code, 1008, change.toString());
+  }
+
+  // deviceId null veya bu cihazın kendi deviceId'si ise kabul edilir
+  for (const deviceId of [null, OWN]) {
+    const m = { ...base(await getToken(port)), deviceId };
+    const ws = await openBridge(port);
+    const next = collector(ws);
+    ws.send(JSON.stringify(m));
+    await next('LOCAL_READY');
+    ws.close();
+  }
+  await server.stop();
+});

@@ -14,8 +14,8 @@ UDP keşfi, localhost sunucusu, Origin/tabToken kontrollü köprü; daha sonra m
 | UDP keşfi (HELLO/GOODBYE, arayüz seçimi, zaman aşımı, eş listesi) | Yazıldı, birim testleri geçiyor. **İki fiziksel bilgisayarda henüz denenmedi.** |
 | localhost sunucusu (`http://127.0.0.1:8787/`) ve test sayfası | Yazıldı, testleri geçiyor |
 | `/bridge`: Origin + tabToken kontrolü, LOCAL_HELLO → LOCAL_READY, PEER_LIST | Yazıldı, testleri geçiyor |
-| S istemcisi: WSS + rootCA doğrulaması, REGISTER/REGISTERED, yeniden bağlanma | Sahte S ile test edildi. **Emrecan'ın gerçek S'siyle henüz denenmedi.** |
-| Sayfa ↔ S mesaj iletimi (FILE_OFFER, ACCEPT, REJECT, SDP, ICE, CANCEL, ERROR) | Yazıldı, sahte S ile test edildi |
+| S istemcisi: WSS + rootCA doğrulaması, REGISTER/REGISTERED, yeniden bağlanma | Emrecan gerçek S ile tek bilgisayarda denedi (9009ac3): çalıştı. **İki fiziksel bilgisayarda henüz denenmedi.** |
+| Sayfa ↔ S mesaj iletimi (FILE_OFFER, ACCEPT, REJECT, SDP, ICE, CANCEL, ERROR) | Emrecan'ın denemesinde REGISTER → FILE_OFFER → ACCEPT → SDP/ICE → CANCEL akışı geçti (tek bilgisayar) |
 | Mobil HTTPS/QR | Ek hedef; sonra |
 
 ## Gereksinim
@@ -37,6 +37,7 @@ UDP keşfi, localhost sunucusu, Origin/tabToken kontrollü köprü; daha sonra m
 | `src/make-config.js` | `config.local.json` oluşturur (kalıcı deviceId ile) |
 | `public/index.html` | Köprüyü ve eş listesini gösteren test sayfası |
 | `config.example.json` | Yapılandırma örneği (gizli bilgi içermez) |
+| `package.json` | Yalnızca `"type": "commonjs"`: kök klasöre ES Modules ayarı eklense bile helper'ın `require` kullanan dosyaları bozulmaz |
 | `test/*.test.js` | Birim ve entegrasyon testleri |
 
 ## Çalıştırma (proje kök klasöründe)
@@ -67,7 +68,7 @@ node helper/src/discovery-demo.js --name "Zeynep Mac" [--iface en0]
 | `displayName` | 1–64 karakter |
 | `interfaceName` | Boşsa ilk uygun IPv4 arayüzü (Mac'te genelde `en0`) |
 | `port` | Varsayılan 8787 |
-| `signallingUrl` | Örn. `wss://S_IP:8443/signal`. Boşsa S'ye bağlanılmaz. |
+| `signallingUrl` | Örn. `wss://S_IP:8443/signal`. **Yalnızca `wss://` kabul edilir**; `ws://` verilirse program başlamaz (token şifresiz gitmesin diye). Boşsa S'ye bağlanılmaz. |
 | `deviceToken` | 64 hex, Emrecan'dan gelir. **Gizli: paylaşma, repoya ekleme.** |
 | `caFile` | `rootCA.pem` yolu (özel anahtar değil) |
 | `staticDir` | Boşsa `helper/public`. Ela'nın arayüzü hazır olunca `../ui` yapılabilir. |
@@ -86,13 +87,13 @@ node helper/src/discovery-demo.js --name "Zeynep Mac" [--iface en0]
 - Yalnızca `127.0.0.1`'e bağlanır. `Host` başlığı `127.0.0.1:8787` veya `localhost:8787` değilse 403 (DNS rebinding koruması).
 - `/bridge` için `Origin` yalnızca `http://127.0.0.1:8787` veya `http://localhost:8787` olabilir.
 - Sayfa `GET /tab-token` ile token alır: 60 sn geçerli, **tek kullanımlık**, `Cache-Control: no-store`, CORS başlığı yok. Tarayıcı `Sec-Fetch-Site` gönderiyorsa yalnızca `same-origin` kabul edilir.
-- İlk mesaj 5 sn içinde geçerli `LOCAL_HELLO { tabToken }` olmalı; değilse bağlantı 1008 ile kapanır.
+- İlk mesaj 5 sn içinde geçerli `LOCAL_HELLO` olmalı; değilse bağlantı 1008 ile kapanır. Kontrol edilenler: `v=1`, `messageId` UUID, `transferId=null`, `payload` nesne, `tabToken` 64 hex ve geçerli. `deviceId` yalnızca bu mesajda `null` olabilir (sayfa kendi kimliğini henüz bilmiyor); `null` değilse bu cihazın deviceId'si olmalı.
 - Sonra `LOCAL_READY { ownDeviceId }` ve `PEER_LIST { peers }` gönderilir. Eş listesi değiştikçe yeni `PEER_LIST`.
 - Sayfadan gelen `FILE_OFFER, ACCEPT, REJECT, SDP_OFFER, SDP_ANSWER, ICE, CANCEL, ERROR` mesajları zarf kontrolünden sonra S'ye iletilir. `deviceId` bu cihazınki değilse `UNAUTHORIZED`. S'den gelen mesajlar bağlı sayfalara iletilir.
 - Boyut sınırları: kontrol mesajları 16 KiB, SDP 128 KiB.
 
 ### S istemcisi
-- `wss://` bağlantısı `caFile` ile doğrulanır. Sertifika doğrulaması kapatılmaz.
+- Yalnızca `wss://` adresine bağlanır; `ws://` reddedilir. Bağlantı `caFile` ile doğrulanır, sertifika doğrulaması kapatılmaz.
 - Bağlanınca `REGISTER { displayName, deviceToken }`; `REGISTERED.registeredDeviceId` kendi deviceId ile eşleşmezse bağlantı kapatılır.
 - S'nin WebSocket ping'lerine otomatik pong verilir. Kopmada 1, 2, 4, 8, 10 sn aralıklarla yeniden bağlanır.
 - `deviceToken` log'a yazılmaz.
@@ -131,23 +132,25 @@ await d.start();
 ## Ekipçe netleştirilmesi gerekenler
 
 1. **tabToken yöntemi** (AI_CONTEXT açık nokta 4): Buradaki `/tab-token` yöntemi öneridir.
-2. **LOCAL_HELLO'da deviceId:** Sayfa kendi deviceId'sini LOCAL_READY'den önce bilmiyor. Şu an LOCAL_HELLO'da `deviceId: null` kabul ediliyor.
+2. **LOCAL_HELLO'da deviceId:** Sayfa kendi deviceId'sini LOCAL_READY'den önce bilmiyor. Şu an LOCAL_HELLO'da `deviceId: null` kabul ediliyor (bilinçli başlangıç istisnası). Ekip sözleşmesine yazılmalı.
 3. **`SIGNAL_UNAVAILABLE` hata kodu:** S'ye bağlı değilken sayfaya dönen kod. Protokolde yok, öneri.
 4. **S'nin ping yöntemi:** WebSocket ping çerçevesi varsayıldı. JSON ping mesajı kullanılacaksa eklenmeli.
 5. **Mesaj doğrulaması:** Yalnızca zarf kontrol ediliyor. Ela'nın `shared/` doğrulayıcısı gelince payload kontrolü ona bırakılacak.
-6. **WebSocket kütüphanesi:** Dış paket eklememek için `src/ws.js` yazıldı. Ekip `ws` paketine karar verirse değiştirilebilir.
+6. **WebSocket kütüphanesi:** Dış paket eklememek için `src/ws.js` yazıldı. Emrecan'ın S'si `ws` paketini kullanıyor; helper'ın da `ws`'ye geçmesi önerildi. Paketin hangi package.json'a ekleneceği Emrecan'la netleşince geçilecek.
 7. **UUID biçimi:** Küçük harfli kanonik UUID kabul ediliyor.
 
 ## Test sonuçları
 
-- Birim + entegrasyon testleri: 24/24 geçti (Node 22, Linux). macOS'ta kullanıcı tarafından çalıştırılacak.
+- Birim + entegrasyon testleri: 27/27 geçti (Node 22, Linux). Önceki 24 testlik sürüm macOS'ta (Node 26) da geçti; Emrecan da 24/24 doğruladı.
   - WebSocket uygulaması Node'un kendi WebSocket istemcisiyle uyumlu (140 KB mesaj dahil).
   - Host/Origin/token kontrolleri, token tekrar kullanımı, LOCAL_HELLO zaman aşımı, klasör dışına çıkma denemesi.
   - Sahte WSS sunucusuyla: rootCA ile kayıt, güvenilmeyen sertifikanın reddi, yanlış token.
+  - `ws://` sinyalleşme adresinin reddi; LOCAL_HELLO'da eksik/hatalı ortak alanların reddi.
+- Emrecan'ın denemesi (9009ac3, tek bilgisayar, gerçek S): iki helper köprüsü S'ye bağlandı; REGISTER → FILE_OFFER → ACCEPT → SDP/ICE → CANCEL akışı geçti.
 - **Yapılacak:**
   - En az 3 eşle fiziksel LAN denemesi; katılma ≤ 4 sn, ayrılma ≤ 8 sn ölçümü.
   - Wireshark'ta UDP HELLO/GOODBYE paket açıklaması.
-  - Emrecan'ın gerçek S'siyle REGISTER ve mesaj iletimi.
+  - İki fiziksel bilgisayarda gerçek S ile REGISTER ve mesaj iletimi.
 
 ## İki bilgisayarla UDP testi
 
