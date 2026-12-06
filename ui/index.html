@@ -93,7 +93,21 @@
                 </section>
 
             </div>
+<!-- Incoming Transfers -->
+<section class="panel incoming-panel">
+    <div class="section-heading">
+        <h2>Gelen dosyalar</h2>
+    </div>
 
+    <div id="incomingOffers">
+        <p>Henüz gelen dosya teklifi yok.</p>
+    </div>
+
+    <div id="receivedFiles">
+        <h3>Alınan dosyalar</h3>
+        <p>Henüz dosya alınmadı.</p>
+    </div>
+</section>
             <!-- Transfer History -->
             <section class="panel transfers-panel">
                 <div class="section-heading">
@@ -112,6 +126,17 @@
         </footer>
 
     </div>
+<script src="../shared/protocol.js"></script>
+<script src="../shared/chunk.js"></script>
+<script src="../shared/hash.js"></script>
+
+<script src="../sender/transfer.js"></script>
+<script src="../sender/session.js"></script>
+
+<script src="../receiver/storage.js"></script>
+<script src="../receiver/receiver-core.js"></script>
+<script src="../receiver/receiver-session.js"></script>
+
 <script src="app.js"></script>
 </body>
 </html>
