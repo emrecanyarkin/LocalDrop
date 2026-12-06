@@ -5,15 +5,15 @@ Henüz gerçek iki bilgisayar arasında dosya aktarımı doğrulanmış değildi
 
 | Modül | Kaynak commit | Durum |
 |---|---|---|
-| S sunucusu | cde838c | WSS/kayıt/yönlendirme |
+| S sunucusu | cde838c + 9191692 | WSS/kayıt/yönlendirme ve CANCEL/ERROR null uyumu |
 | Helper | 9850b48 | Aynı origin altında UI/shared/sender/receiver dosyaları sunulur |
-| UI ve shared | 7f119d6 | Dosya seçimi, helper köprüsü, cihaz listesi ve yeniden bağlantı; sender entegrasyonu bekleniyor |
+| UI ve shared | d43aa75 | Helper, sender ve receiver ana UI üzerinde bağlı; kabul/ret, dosya aktarımı ve kaydet/sil |
 | Sender | 252009e | Teklif/onay, SDP/ICE, CHUNK, ACK/COMPLETE; session-test.html mevcut |
 | Receiver | 284bf0b | IndexedDB, kalıcı ACK, SHA-256, receiver oturumu ve birleşik deneme ekranı |
 
-Ela'nın helper klasörü Zeynep 9850b48 ile birebir aynıdır. Ana UI'nın
-sender/receiver entegrasyonu beklenmektedir; aktarım denemesi için `/receiver/`
-ekranı hem Yaren'in sender'ını hem Selinay'ın receiver'ını birlikte çalıştırır.
+Ela'nın helper klasörü Zeynep 9850b48 ile birebir aynıdır. Ana `/ui/` ekranı
+sender/receiver entegrasyonunu içerir ve aynı MacBook üzerinde doğrulanmıştır.
+`/receiver/` ekranı da ek entegrasyon denemeleri için kullanılabilir.
 Sender'da RESUME henüz tamamlanmamıştır. Ela ile eşleştirilen CANCEL/ERROR
 davranışı uygulanmıştır: UUID varsa mevcut aktarım ve katılımcı denetlenerek
 karşı tarafa iletilir; null ise yalnız kayıtlı cihazın kendi bildirimi kabul
@@ -58,7 +58,7 @@ node helper/src/main.js --config helper/config.local.json
 - `http://127.0.0.1:8787/sender/integration-test.html`: göndericinin helper bağlantı ekranı.
 - `http://127.0.0.1:8787/sender/session-test.html`: yeni gönderici oturum ekranı.
   Karşı bilgisayarda `/receiver/` açık olmalı ve gelen teklif kabul edilmelidir.
-- `http://127.0.0.1:8787/ui/`: Ela UI ve helper bağlantısı; gönderme akışı henüz bağlanmamıştır.
+- `http://127.0.0.1:8787/ui/`: ana arayüz; cihaz/dosya seçimi, gönderme, kabul/ret ve alınan dosyaları kaydet/sil.
 - `http://127.0.0.1:8787/receiver/`: iki tarafta açılacak birleşik gönderme/alma deneme ekranı.
 - Sayfaları file:// veya ayrı porttan açmayın. Özel config/anahtarları tarayıcıya yüklemeyin.
 
@@ -93,7 +93,7 @@ aktarımı, IndexedDB kalıcılığı ve kesintiden devam kanıtı değildir.
 3. UDP listesinde diğer cihazı görün; ayrılma ve yeniden katılmayı kontrol edin.
 4. Birleşik deneme ekranından küçük dosya için teklif/onay →
    gerçek DataChannel → CHUNK → kalıcı ACK → SHA-256 → COMPLETE akışını deneyin.
-   İki tarafta da `/receiver/` ekranını kullanabilirsiniz.
+   İki tarafta da ana `/ui/` ekranını kullanın; `/receiver/` ek test ekranıdır.
 5. Küçük aktarım başarılı olduktan sonra büyük dosya ve RESUME işlerini takip edin.
 
 Sonuçları çalışan commit, cihazlar, saat ve hata koduyla kaydedin.
@@ -111,3 +111,23 @@ Token, özel anahtar veya tam gizli config çıktısı kaydetmeyin.
 - Bu tarayıcı testinde UDP keşfi yerine iki eşin listesi simüle edildi.
   Fiziksel LAN/hotspot, PCAP, performans kıyası veya RESUME doğrulaması değildir.
 - Tarayıcıda gerçek kota aşımı ve kesintiden devam ayrıca denenmelidir.
+
+## d43aa75 ana UI doğrulaması
+
+7 Aralık 2026, ortak sürümde 121 Node testi ve 50 shared kontrolü geçti; atlanan yok.
+İzole headless Google Chrome'da iki ayrı localhost origin, gerçek S, iki gerçek
+helper köprüsü, gerçek WebRTC ve IndexedDB ile ana `/ui/` ekranları denendi:
+
+- Her iki UI helper'a bağlandı ve karşı eşi listeledi (eş listesi simüle edildi).
+- Dosya teklifi reddedildiğinde gönderici ret gösterdi; DataChannel açılmadı ve
+  alıcıda dosya kaydı oluşmadı.
+- 32.769 bayt A→B ve 1 MiB B→A dosyaları kabul/onay sonrası aktarıldı.
+- Kalıcı ACK, SHA-256 ve COMPLETE sonrası Kaydet ile indirilen baytlar birebir eşleşti.
+- UI yenilendiğinde kayıtlı dosya ve Kaydet düğmesi geri geldi.
+- Sil sonrasında yeniden yüklenen UI'da silinen dosya geri gelmedi.
+- Sayfalarda yakalanan JavaScript hatası olmadı.
+
+Bu, iki fiziksel bilgisayar/hotspot veya gerçek UDP keşfi kanıtı değildir.
+RESUME_STATE'ten kalan parçaları gönderme ve fiziksel kesinti testleri hâlâ açıktır.
+Ela'nın e8f8a70 merge sürümü ortak test/okul sürümüne alınmıştır.
+Kaynak kodu, önceki d43aa75 ana UI doğrulamasındaki kodla birebir aynıdır.
