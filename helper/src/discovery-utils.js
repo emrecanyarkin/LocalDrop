@@ -71,13 +71,27 @@ function listIPv4Interfaces(interfaces = os.networkInterfaces()) {
   return result;
 }
 
-// Kullanılacak arayüzü seçer. İsim verilirse o, verilmezse ilk uygun arayüz.
+// Sanal/VPN arayüzleri (VirtualBox, Hyper-V, Docker, VPN tünelleri...) otomatik
+// seçimde en sona atılır; Wi-Fi/Ethernet öne alınır.
+const VIRTUAL_RE = /vethernet|virtualbox|vmware|vbox|docker|hyper-v|wsl|utun|tun\d|tap\d|awdl|llw|bridge|zerotier|tailscale|hamachi|loopback|npcap/i;
+const PREFERRED_RE = /^(en0|wlan\d*|wlp\S*|wi-?fi|kablosuz|wireless)/i;
+
+function interfaceScore(i) {
+  if (VIRTUAL_RE.test(i.name)) return 2;
+  if (PREFERRED_RE.test(i.name)) return 0;
+  return 1;
+}
+
+// Kullanılacak arayüzü seçer. İsim verilirse o, verilmezse en uygun arayüz.
 function selectInterface(name, interfaces) {
   const list = listIPv4Interfaces(interfaces);
   if (list.length === 0) {
     throw new Error('Kullanılabilir IPv4 ağ arayüzü bulunamadı. Wi-Fi/Ethernet bağlı mı?');
   }
-  if (!name) return list[0];
+  if (!name) {
+    // sort kararlıdır: aynı puandakiler sistemdeki sırasını korur
+    return [...list].sort((a, b) => interfaceScore(a) - interfaceScore(b))[0];
+  }
   const found = list.find((i) => i.name === name);
   if (!found) {
     const names = list.map((i) => i.name).join(', ');

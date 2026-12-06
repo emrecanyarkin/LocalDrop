@@ -71,7 +71,7 @@ function get(port, pathName, headers = {}) {
   });
 }
 
-async function startHelper({ signalSendResult = true } = {}) {
+async function startHelper({ signalSendResult = true, mounts } = {}) {
   const discovery = new EventEmitter();
   discovery.peers = [];
   discovery.getPeers = () => discovery.peers;
@@ -83,7 +83,7 @@ async function startHelper({ signalSendResult = true } = {}) {
     return signalSendResult;
   };
 
-  const server = new HelperServer({ port: 0, ownDeviceId: OWN, discovery, signal, helloTimeoutMs: 1000 });
+  const server = new HelperServer({ port: 0, ownDeviceId: OWN, discovery, signal, helloTimeoutMs: 1000, ...(mounts ? { mounts } : {}) });
   const port = await server.start();
   return { server, port, discovery, signal };
 }
@@ -440,5 +440,40 @@ test('bridge: ikili (binary) mesaj kabul edilmez', async () => {
   ws.send(Buffer.from([1, 2, 3]));
   const [code] = await waitFor(ws, 'close');
   assert.strictEqual(code, 1003);
+  await server.stop();
+});
+
+test('statik: ui/, shared/ gibi klasörler aynı kökenden sunulur; gizli dosyalar sunulmaz', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ld-mount-'));
+  const ui = path.join(root, 'ui');
+  const shared = path.join(root, 'shared');
+  fs.mkdirSync(ui);
+  fs.mkdirSync(shared);
+  fs.mkdirSync(path.join(shared, 'node_modules'));
+  fs.writeFileSync(path.join(ui, 'index.html'), '<h1>Ela UI</h1>');
+  fs.writeFileSync(path.join(ui, '.env'), 'GIZLI=1');
+  fs.writeFileSync(path.join(shared, 'protocol.mjs'), 'export const v = 1;');
+  fs.writeFileSync(path.join(shared, 'node_modules', 'x.js'), 'x');
+  fs.writeFileSync(path.join(root, 'gizli.json'), '{}');
+
+  const { server, port } = await startHelper({ mounts: { '/ui/': ui, '/shared/': shared } });
+  const H = { Host: `127.0.0.1:${port}` };
+
+  const page = await get(port, '/ui/', H);
+  assert.strictEqual(page.status, 200);
+  assert.match(page.body, /Ela UI/);
+
+  const mod = await get(port, '/shared/protocol.mjs', H);
+  assert.strictEqual(mod.status, 200);
+  assert.match(mod.headers['content-type'], /javascript/);
+
+  const redirect = await get(port, '/ui', H);
+  assert.strictEqual(redirect.status, 302);
+  assert.strictEqual(redirect.headers.location, '/ui/');
+
+  assert.strictEqual((await get(port, '/ui/.env', H)).status, 403);
+  assert.strictEqual((await get(port, '/shared/node_modules/x.js', H)).status, 403);
+  assert.strictEqual((await get(port, '/ui/..%2fgizli.json', H)).status, 403);
+  assert.strictEqual((await get(port, '/', H)).status, 200); // helper test sayfası hâlâ kökte
   await server.stop();
 });
