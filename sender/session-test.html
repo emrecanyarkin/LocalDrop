@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>LocalDrop - Sender Session Test</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 850px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f4f6f9;
+            color: #203040;
+        }
+
+        section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 18px;
+            border-radius: 10px;
+            border: 1px solid #dde3ea;
+        }
+
+        button, select, input {
+            padding: 10px;
+            margin: 5px 0;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #a3afbf;
+            cursor: not-allowed;
+        }
+
+        #cancelButton {
+            background: #dc2626;
+        }
+
+        #cancelButton:disabled {
+            background: #a3afbf;
+        }
+
+        progress {
+            width: 100%;
+            height: 24px;
+        }
+
+        pre {
+            background: #eef2f7;
+            padding: 15px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            max-height: 350px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>LocalDrop - Sender Test</h1>
+
+    <section>
+        <h2>Helper Bağlantısı</h2>
+
+        <p>
+            Bağlantı durumu:
+            <strong id="status">Bekleniyor</strong>
+        </p>
+
+        <p>
+            Cihaz kimliği:
+            <span id="deviceId">-</span>
+        </p>
+    </section>
+
+    <section>
+        <h2>Dosya Gönderimi</h2>
+
+        <label for="peerSelect">Alıcı cihaz:</label>
+        <br>
+
+        <select id="peerSelect">
+            <option value="">Cihaz seçiniz</option>
+        </select>
+
+        <br><br>
+
+        <input type="file" id="fileInput">
+
+        <br><br>
+
+        <button id="offerButton" disabled>
+            Dosya Teklifi Gönder
+        </button>
+
+        <button id="cancelButton" disabled>
+            İptal Et
+        </button>
+    </section>
+
+    <section>
+        <h2>Aktarım Durumu</h2>
+
+        <p id="transferStatus">
+            Henüz aktarım başlatılmadı.
+        </p>
+
+        <p>Gönderim kuyruğu</p>
+
+        <progress id="queueProgress"
+                  value="0"
+                  max="100"></progress>
+
+        <span id="queuePercentage">%0</span>
+
+        <p>Alıcı tarafından onaylanan ilerleme</p>
+
+        <progress id="ackProgress"
+                  value="0"
+                  max="100"></progress>
+
+        <span id="ackPercentage">%0</span>
+    </section>
+
+    <section>
+        <h2>İşlem Kayıtları</h2>
+
+        <pre id="logs"></pre>
+    </section>
+
+    <!-- Ortak modüller -->
+    <script src="/shared/protocol.js"></script>
+    <script src="/shared/chunk.js"></script>
+    <script src="/shared/hash.js"></script>
+
+    <!-- Sender modülleri -->
+    <script src="/sender/helper-client.js"></script>
+    <script src="/sender/transfer.js"></script>
+    <script src="/sender/session.js"></script>
+
+    <script>
+        const statusText =
+            document.getElementById("status");
+
+        const deviceIdText =
+            document.getElementById("deviceId");
+
+        const peerSelect =
+            document.getElementById("peerSelect");
+
+        const fileInput =
+            document.getElementById("fileInput");
+
+        const offerButton =
+            document.getElementById("offerButton");
+
+        const cancelButton =
+            document.getElementById("cancelButton");
+
+        const transferStatus =
+            document.getElementById("transferStatus");
+
+        const queueProgress =
+            document.getElementById("queueProgress");
+
+        const ackProgress =
+            document.getElementById("ackProgress");
+
+        const queuePercentage =
+            document.getElementById("queuePercentage");
+
+        const ackPercentage =
+            document.getElementById("ackPercentage");
+
+        const logs =
+            document.getElementById("logs");
+
+        function log(message) {
+            const time = new Date().toLocaleTimeString();
+
+            logs.textContent +=
+                "[" + time + "] " + message + "\n";
+
+            logs.scrollTop = logs.scrollHeight;
+        }
+
+        function resetProgress() {
+            queueProgress.value = 0;
+            ackProgress.value = 0;
+
+            queuePercentage.textContent = "%0";
+            ackPercentage.textContent = "%0";
+        }
+
+        const helper = new HelperClient();
+
+        function updateButtons() {
+            const busy = Boolean(sender.current);
+
+            offerButton.disabled =
+                !helper.ownDeviceId ||
+                !peerSelect.value ||
+                !fileInput.files.length ||
+                busy;
+
+            cancelButton.disabled = !busy;
+
+            fileInput.disabled = busy;
+            peerSelect.disabled = busy;
+        }
+
+        function handleSenderEvent(event) {
+            switch (event.state) {
+                case "HASHING":
+                    transferStatus.textContent =
+                        "SHA-256 hesaplanıyor.";
+
+                    log("Dosya hash hesaplaması başladı.");
+                    break;
+
+                case "OFFER_SENT":
+                    transferStatus.textContent =
+                        "Alıcının onayı bekleniyor.";
+
+                    log("FILE_OFFER gönderildi.");
+                    log("Dosya: " + event.fileName);
+                    log("Boyut: " + event.size + " bayt");
+                    log("Transfer ID: " + event.transferId);
+                    log("SHA-256: " + event.sha256);
+                    break;
+
+                case "ACCEPTED":
+                    transferStatus.textContent =
+                        "Dosya kabul edildi.";
+
+                    log("ACCEPT alındı.");
+                    break;
+
+                case "REJECTED":
+                    transferStatus.textContent =
+                        "Dosya reddedildi.";
+
+                    log("REJECT: " + event.reason);
+                    break;
+
+                case "SDP_OFFER_SENT":
+                    log("SDP_OFFER gönderildi.");
+                    break;
+
+                case "SDP_ANSWER_RECEIVED":
+                    log("SDP_ANSWER alındı.");
+                    break;
+
+                case "CONNECTION_STATE":
+                    log(
+                        "WebRTC durumu: " +
+                        event.connectionState
+                    );
+                    break;
+
+                case "CHANNEL_OPEN":
+                    transferStatus.textContent =
+                        "DataChannel açıldı.";
+
+                    log("DataChannel bağlantısı başarılı.");
+
+                    // Kanal açıldığında gönderimi başlat.
+                    sender.send().catch(error => {
+                        log("Gönderim hatası: " + error.message);
+                    });
+
+                    break;
+
+                case "SENDING":
+                    transferStatus.textContent =
+                        "Dosya gönderiliyor.";
+
+                    log("CHUNK gönderimi başladı.");
+                    break;
+
+                case "QUEUED":
+                    queueProgress.value =
+                        event.percentage;
+
+                    queuePercentage.textContent =
+                        "%" + event.percentage;
+                    break;
+
+                case "ACK_RECEIVED":
+                    ackProgress.value =
+                        event.percentage;
+
+                    ackPercentage.textContent =
+                        "%" + event.percentage;
+                    break;
+
+                case "FILE_END_SENT":
+                    transferStatus.textContent =
+                        "Alıcı doğrulaması bekleniyor.";
+
+                    log("FILE_END gönderildi.");
+
+                    log(
+                        "Toplam parça: " +
+                        event.totalChunks
+                    );
+
+                    log(
+                        "Kuyruk bekleme sayısı: " +
+                        event.bufferWaits
+                    );
+
+                    log(
+                        "En yüksek buffer: " +
+                        event.peakBuffer + " bayt"
+                    );
+
+                    break;
+
+                case "COMPLETE":
+                    transferStatus.textContent =
+                        "Dosya başarıyla aktarıldı ve doğrulandı.";
+
+                    ackProgress.value = 100;
+                    ackPercentage.textContent = "%100";
+
+                    log("COMPLETE alındı.");
+                    log("SHA-256 eşleşti.");
+
+                    log(
+                        "Aktarım süresi: " +
+                        event.seconds.toFixed(4) +
+                        " saniye"
+                    );
+
+                    log(
+                        "Ortalama hız: " +
+                        event.mbps.toFixed(2) +
+                        " Mbps"
+                    );
+
+                    break;
+
+                case "CANCEL":
+                case "CANCELLED":
+                    transferStatus.textContent =
+                        "Aktarım iptal edildi.";
+
+                    log("İptal: " + event.reason);
+                    break;
+
+                case "PAUSED":
+                    transferStatus.textContent =
+                        "Bağlantı kesildi.";
+
+                    log("PAUSED: " + event.reason);
+                    break;
+
+                case "ERROR":
+                    transferStatus.textContent =
+                        "Aktarım hatası.";
+
+                    log("Hata: " + event.reason);
+                    break;
+            }
+
+            updateButtons();
+        }
+
+        const sender = new LocalDropSender(
+            helper,
+            handleSenderEvent
+        );
+
+        helper.onReady = deviceId => {
+            statusText.textContent = "Bağlandı";
+            statusText.style.color = "green";
+
+            deviceIdText.textContent = deviceId;
+
+            log("LOCAL_READY alındı.");
+
+            updateButtons();
+        };
+
+        helper.onPeers = peers => {
+            const previous = peerSelect.value;
+
+            peerSelect.replaceChildren();
+
+            peerSelect.add(
+                new Option("Cihaz seçiniz", "")
+            );
+
+            for (const peer of peers) {
+                peerSelect.add(
+                    new Option(
+                        peer.displayName + " - " + peer.ip,
+                        peer.deviceId
+                    )
+                );
+            }
+
+            if (
+                peers.some(
+                    peer => peer.deviceId === previous
+                )
+            ) {
+                peerSelect.value = previous;
+            }
+
+            log(
+                "PEER_LIST alındı. Cihaz sayısı: " +
+                peers.length
+            );
+
+            updateButtons();
+        };
+
+        helper.onError = error => {
+            log(
+                "Helper hatası: " +
+                (error.message || error.code)
+            );
+        };
+
+        helper.onClose = () => {
+            statusText.textContent =
+                "Bağlantı kapandı";
+
+            statusText.style.color = "red";
+
+            deviceIdText.textContent = "-";
+
+            peerSelect.replaceChildren();
+
+            log("Helper bağlantısı kapandı.");
+
+            updateButtons();
+        };
+
+        fileInput.addEventListener("change", updateButtons);
+
+        peerSelect.addEventListener("change", updateButtons);
+
+        offerButton.addEventListener("click", async () => {
+            const file = fileInput.files[0];
+            const target = peerSelect.value;
+
+            if (!file || !target) {
+                log("Dosya ve alıcı seçmelisiniz.");
+                return;
+            }
+
+            resetProgress();
+
+            try {
+                await sender.offer(file, target);
+            } catch (error) {
+                log("Teklif hatası: " + error.message);
+            }
+
+            updateButtons();
+        });
+
+        cancelButton.addEventListener("click", () => {
+            sender.cancel();
+        });
+
+        helper.connect();
+    </script>
+
+</body>
+</html>

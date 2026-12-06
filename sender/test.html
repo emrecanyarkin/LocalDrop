@@ -1,0 +1,55 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>LocalDrop - Transfer Test</title>
+</head>
+<body>
+
+    <h1>LocalDrop - WebRTC Test</h1>
+
+    <button id="connect">Bağlantı Kur</button>
+
+    <button id="statsButton">
+        Bağlantı İstatistikleri
+    </button>
+
+    <h3>Mesaj Gönderme</h3>
+
+    <input id="message" type="text"
+           placeholder="Mesajınızı yazın">
+
+    <button id="send" disabled>Gönder</button>
+
+    <hr>
+
+    <h3>Dosya Gönderme</h3>
+
+    <input type="file" id="fileInput">
+
+    <button id="sendFile" disabled>
+        Dosya Gönder
+    </button>
+
+    <br><br>
+
+    Kuyruğa eklenen: <progress id="progress" value="0" max="100"></progress>
+    <span id="percentage">%0</span>
+
+    <br><br>
+
+    <a id="download" hidden>Dosyayı İndir</a>
+
+    <hr>
+
+    <h3>İşlem Kayıtları</h3>
+
+    <pre id="logs"></pre>
+
+    <script src="webrtc.js"></script>
+    <script src="sender.js"></script>
+    <script src="stats.js"></script>
+
+</body>
+</html>

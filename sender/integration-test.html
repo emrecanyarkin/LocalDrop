@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LocalDrop - Entegrasyon Testi</title>
+</head>
+
+<body>
+
+    <h1>LocalDrop - Sender Entegrasyon Testi</h1>
+
+    <h2>Helper Bağlantısı</h2>
+
+    <p>Bağlantı durumu: <strong id="status">Bekleniyor</strong></p>
+
+    <p>Cihaz kimliği: <span id="deviceId">-</span></p>
+
+    <h2>Ağdaki Cihazlar</h2>
+
+    <ul id="peerList"></ul>
+
+    <hr>
+
+    <h2>İşlem Kayıtları</h2>
+
+    <pre id="logs"></pre>
+
+    <script src="helper-client.js"></script>
+
+    <script>
+        const helper = new HelperClient();
+
+        const statusText = document.getElementById("status");
+        const deviceIdText = document.getElementById("deviceId");
+        const peerList = document.getElementById("peerList");
+        const logs = document.getElementById("logs");
+
+        function log(message) {
+            logs.textContent += message + "\n";
+        }
+
+        helper.onReady = (deviceId) => {
+            statusText.textContent = "Bağlandı";
+            deviceIdText.textContent = deviceId;
+            log("LOCAL_READY alındı.");
+        };
+
+        helper.onPeers = (peers) => {
+            peerList.replaceChildren();
+
+            if (peers.length === 0) {
+                const item = document.createElement("li");
+                item.textContent = "Ağda başka cihaz bulunamadı.";
+                peerList.appendChild(item);
+            }
+
+            for (const peer of peers) {
+                const item = document.createElement("li");
+                item.textContent =
+                    peer.displayName + " - " + peer.deviceId;
+
+                peerList.appendChild(item);
+            }
+
+            log("PEER_LIST alındı. Cihaz sayısı: " + peers.length);
+        };
+
+        helper.onError = (error) => {
+            log("Hata: " + (error.message || error.code));
+        };
+
+        helper.onClose = () => {
+            statusText.textContent = "Bağlantı kapandı";
+            deviceIdText.textContent = "-";
+            peerList.replaceChildren();
+            log("Helper bağlantısı kapandı.");
+        };
+
+        helper.connect();
+    </script>
+
+</body>
+</html>
