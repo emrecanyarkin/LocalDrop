@@ -47,7 +47,8 @@ export function parseControl(data, isBinary = false) {
     requireRule(typeof p.deviceToken === 'string' && /^[0-9a-fA-F]{64}$/.test(p.deviceToken), 'Token 64 hex olmalı.');
     return m;
   }
-  requireRule(isUUID(m.transferId), 'Dosya kontrolünde transferId UUID olmalı.');
+  const notice = ['CANCEL', 'ERROR'].includes(m.type);
+  requireRule(isUUID(m.transferId) || (notice && m.transferId === null), 'Dosya kontrolünde transferId UUID olmalı.');
   switch (m.type) {
     case 'FILE_OFFER':
       keys(p, ['toDeviceId', 'fileName', 'size', 'mime', 'chunkSize', 'totalChunks', 'sha256']);

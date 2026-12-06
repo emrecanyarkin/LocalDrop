@@ -184,3 +184,72 @@ test('transfer kapasitesi ve mesaj hız sınırı kaynak tüketimini sınırlar'
   for(let i=0;i<197;i++) assert.equal((await A.next()).payload.code,'INVALID_FRAME');
   A.ws.send('{}');assert.equal((await A.next()).payload.code,'RATE_LIMITED');
 });
+
+
+// Ela ile eşleştirilen aktarım dışı CANCEL/ERROR davranışı.
+test('CANCEL/ERROR null veya UUID kabul eder; alan ve sınır denetimleri korunur', () => {
+  const a = config.devices[0];
+  const check = m => parseControl(Buffer.from(JSON.stringify(m)));
+  for (const type of ['CANCEL', 'ERROR']) {
+    for (const id of [null, randomUUID()]) {
+      const good = envelope(a.deviceId, type, id, { code: 'X'.repeat(64), reason: '' });
+      assert.equal(check(good).transferId, id);
+      good.payload.reason = 'x'.repeat(256); assert.doesNotThrow(() => check(good));
+      for (const payload of [
+        {code:'', reason:''}, {code:'x'.repeat(65),reason:''},
+        {code:'X',reason:'x'.repeat(257)}, {code:'X'},
+        {code:'X',reason:'',toDeviceId:a.deviceId},
+      ]) assert.throws(() => check(envelope(a.deviceId, type, id, payload)), {code:'INVALID_FRAME'});
+    }
+    for (const id of ['', 0, {}, 'not-a-uuid']) {
+      assert.throws(() => check(envelope(a.deviceId,type,id,{code:'X',reason:''})),{code:'INVALID_FRAME'});
+    }
+  }
+  const m = offer(a,config.devices[1]);m.transferId=null;
+  assert.throws(() => check(m),{code:'INVALID_FRAME'});
+});
+
+for (const type of ['CANCEL','ERROR']) {
+  test(`${type} null: karşıya iletilmez, yanıt döngüsü oluşmaz ve açık aktarım korunur`,async t=>{
+    const f=await fixture(t),{A,B,a,b,id}=await accepted(f);
+    const incoming=[]; A.ws.on('message',raw=>incoming.push(JSON.parse(raw)));
+    A.send(envelope(a.deviceId,type,null,{code:'NOTICE',reason:a.deviceToken}));
+    // Aynı socket'teki sonraki ICE mesajının B'ye ulaşması işlem sırası bariyeridir.
+    A.send(envelope(a.deviceId,'ICE',id,{toDeviceId:b.deviceId,candidate:null}));
+    assert.equal((await B.next()).type,'ICE');
+    assert.equal(f.server.snapshot().transfers,1);
+    assert.equal(incoming.length,0);
+    assert.ok(f.logs.some(e=>e.event==='notice'&&e.type===type));
+    assert.ok(!JSON.stringify(f.logs).includes(a.deviceToken));
+    A.send(envelope(a.deviceId,'CANCEL',id,{code:'END',reason:''}));
+    assert.equal((await B.next()).type,'CANCEL');
+    assert.equal(f.server.snapshot().transfers,0);
+  });
+  test(`${type} null: kayıt öncesi ve başka cihaz kimliğiyle gönderim yetkisizdir`,async t=>{
+    const f=await fixture(t),{A,a,b}=await accepted(f),guest=await f.connect();
+    guest.send(envelope(a.deviceId,type,null,{code:'X',reason:''}));
+    assert.equal((await guest.next()).payload.code,'UNAUTHORIZED');
+    A.send(envelope(b.deviceId,type,null,{code:'X',reason:''}));
+    assert.equal((await A.next()).payload.code,'UNAUTHORIZED');
+    assert.equal(f.server.snapshot().transfers,1);
+  });
+  test(`${type} UUID: doğru eşe iletilir; bilinmeyen aktarım hatası korunur`,async t=>{
+    const f=await fixture(t),{A,B,a,id}=await accepted(f);
+    A.send(envelope(a.deviceId,type,id,{code:'END',reason:''}));
+    assert.equal((await B.next()).type,type);assert.equal(f.server.snapshot().transfers,0);
+    A.send(envelope(a.deviceId,type,randomUUID(),{code:'END',reason:''}));
+    assert.equal((await A.next()).payload.code,'TRANSFER_NOT_FOUND');
+  });
+}
+
+for (const type of ['CANCEL', 'ERROR']) {
+  test(`${type} UUID: kayıtlı üçüncü cihaz mevcut aktarımı etkileyemez`, async t => {
+    const f = await fixture(t), { A, B, a, b, id } = await accepted(f);
+    const stranger = config.devices[2], C = await f.connect(stranger);
+    C.send(envelope(stranger.deviceId, type, id, { code: 'X', reason: '' }));
+    assert.equal((await C.next()).payload.code, 'UNAUTHORIZED');
+    assert.equal(f.server.snapshot().transfers, 1);
+    A.send(envelope(a.deviceId, 'ICE', id, { toDeviceId: b.deviceId, candidate: null }));
+    assert.equal((await B.next()).type, 'ICE');
+  });
+}

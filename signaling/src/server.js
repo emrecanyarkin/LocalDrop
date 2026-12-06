@@ -84,6 +84,12 @@ export function createSignalingServer({ serverId, devices, tls, host = '127.0.0.
   function route(ws, m) {
     const record = sessions.get(ws.deviceId);
     if (!record || record.socket !== ws || m.deviceId !== ws.deviceId) fail('UNAUTHORIZED', 'Bağlantı kimliği uyuşmuyor.');
+    // Aktarım dışı bildirim yalnızca kimliği doğrulanmış kaynaktan kabul edilir.
+    // Hedefi yoktur; eşe iletilmez, aktarımlar değişmez ve ERROR döngüsü üretilmez.
+    if (m.transferId === null && ['CANCEL', 'ERROR'].includes(m.type)) {
+      log({ event: 'notice', type: m.type });
+      return;
+    }
     const p = m.payload;
     if (m.type === 'FILE_OFFER') {
       if (p.toDeviceId === m.deviceId) fail('INVALID_FRAME', 'Kendine teklif gönderilemez.');

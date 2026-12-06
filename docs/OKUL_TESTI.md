@@ -14,8 +14,10 @@ Henüz gerçek iki bilgisayar arasında dosya aktarımı doğrulanmış değildi
 Ela'nın helper klasörü Zeynep 9850b48 ile birebir aynıdır. Ana UI'nın
 sender/receiver entegrasyonu beklenmektedir; aktarım denemesi için `/receiver/`
 ekranı hem Yaren'in sender'ını hem Selinay'ın receiver'ını birlikte çalıştırır.
-Sender'da RESUME henüz tamamlanmamıştır. CANCEL/ERROR null uyumu için hazırlanan
-ayrı öneri bu sürüme uygulanmamıştır; UUID ile dosya kontrolü mevcut davranıştadır.
+Sender'da RESUME henüz tamamlanmamıştır. Ela ile eşleştirilen CANCEL/ERROR
+davranışı uygulanmıştır: UUID varsa mevcut aktarım ve katılımcı denetlenerek
+karşı tarafa iletilir; null ise yalnız kayıtlı cihazın kendi bildirimi kabul
+edilir, yönlendirilmez, açık aktarımı etkilemez ve yanıt üretilmez.
 
 ## Kurulum
 
@@ -79,7 +81,7 @@ node --test test/signaling.test.js
 ```
 
 Bu birleştirilmiş çalışma kopyasında sonuçlar: helper 30/30, shared 50/50,
-sender 44/44, receiver 21/21, signaling 16/16, ortak kontrol 1/1. Atlanan test yok.
+sender 44/44, receiver 21/21, signaling 25/25, ortak kontrol 1/1. Atlanan test yok.
 Ortak kontrol gerçek S/HTTPS/WSS ve iki gerçek helper köprüsü kullanır; UDP eş
 listesi ve RTCPeerConnection simüledir. PCAP, fiziksel keşif, gerçek WebRTC dosya
 aktarımı, IndexedDB kalıcılığı ve kesintiden devam kanıtı değildir.

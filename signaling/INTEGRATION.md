@@ -54,7 +54,7 @@ transferId -> { sender, receiver, state, touchedAt }
 - ACCEPT sonrası SDP/ICE izinli. İlk SDP_OFFER gönderen, SDP_ANSWER alıcı tarafından üretilir.
 - SDP/ICE içindeki toDeviceId aktarımın diğer tarafıyla eşleşmeli.
 - Üçüncü cihaz aktarım kontrolünü kullanamaz.
-- CANCEL/ERROR/REJECT kayıt temizler; kopma veya oturum yenilenmesinde diğer eşe PEER_OFFLINE gider.
+- UUID ile ilgili aktarıma ait CANCEL/ERROR ve REJECT kayıt temizler; kopma veya oturum yenilenmesinde diğer eşe PEER_OFFLINE gider.
 - COMPLETE/DataChannel mesajları S’ye gönderilmez. Bu yüzden S aktif dosya ilerlemesini/tamamlanmasını bilmez.
 - Kayda yeni kontrol gelmezse 5 dakika sonunda sessizce silinir; 1000 eşzamanlı kontrol kaydı sınırı var.
 - Yeniden bağlantıda kontrol kaydı yoksa yeniden FILE_OFFER ve ACCEPT gerekir.
@@ -66,8 +66,15 @@ transferId -> { sender, receiver, state, touchedAt }
 - Ana zarf ve kaynak alanlar korundu. S gelen alanları/türleri sınırlar; dosya verisi alanı eklenemez.
 - UUID metni küçük harf kanonik biçimde beklenir; mevcut istemci örneklerini bununla eşleştirin.
 - WSS’de yalnızca REGISTER, FILE_OFFER, ACCEPT, REJECT, SDP_OFFER, SDP_ANSWER, ICE, CANCEL, ERROR.
-- Gelen dosya kontrolünde transferId UUID gerekir. İlişkisiz, transferId=null istemci hatasının
-  başka cihaza yönlendirilmesi bu sürümde tanımlı değildir. S’nin kendi kayıt hataları null ile döner.
+- Dosya kontrolünde transferId UUID gerekir. CANCEL/ERROR için UUID veya null kabul edilir.
+- UUID'li CANCEL/ERROR yalnızca mevcut aktarımın doğrulanmış katılımcısından kabul edilir;
+  aynı aktarımın karşı tarafı kayıtlıysa ona iletilir. Bilinmeyen aktarım TRANSFER_NOT_FOUND,
+  kimlik taklidi veya üçüncü cihaz müdahalesi UNAUTHORIZED olarak reddedilir.
+- Null CANCEL/ERROR yalnızca kayıtlı socket'in kendi deviceId değeriyle kabul edilir;
+  hiçbir eşe iletilmez, açık aktarımlar değişmez ve bildirim için yanıt üretilmez.
+  Kayıt öncesi gönderim UNAUTHORIZED olur. Payload alanları ve boyut sınırları korunur.
+- Bu davranış Ela'nın ortak doğrulayıcısıyla eşleştirilmiştir. Fiziksel testte ayrıca
+  denenmelidir. S'nin kendi kayıt hataları da null ile dönebilir.
 - 16 KiB kontrol; SDP zarfı dahil en fazla 128 KiB. İkili çerçeve ve DataChannel türleri reddedilir.
 - ICE candidate için candidate zorunlu; sdpMid/sdpMLineIndex/usernameFragment isteğe bağlı veya null.
 - Kaynakta açıkça verilmeyen ama burada kullanılan kontrol hata kodları:
