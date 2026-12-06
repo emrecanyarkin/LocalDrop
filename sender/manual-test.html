@@ -1,0 +1,111 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>LocalDrop - Transfer Test</title>
+</head>
+<body>
+
+    <h1>LocalDrop - Elle bağlantı testi</h1>
+
+    <button hidden id="connect"></button>
+<p>1. Gönderici teklif oluşturur. Çıktıyı alıcıya özel olarak iletir.<br>
+2. Alıcı teklifi giriş alanına yapıştırıp yanıt oluşturur ve çıktıyı geri iletir.<br>
+3. Gönderici yanıtı giriş alanına yapıştırıp uygular. Yeniden başlamak için sayfayı yenileyin.</p>
+<label>Giriş<br><textarea id="inputSDP" rows="4" cols="60"></textarea></label><br>
+<button id="offer">1. Teklif oluştur</button>
+<button id="answer">2. Yanıt oluştur</button>
+<button id="apply" disabled>3. Yanıtı uygula</button><br>
+<label>Çıktı (tamamını kopyala)<br><textarea readonly id="outputSDP" rows="4" cols="60"></textarea></label><br>
+
+    <button id="statsButton">
+        Bağlantı İstatistikleri
+    </button>
+
+    <h3>Mesaj Gönderme</h3>
+
+    <input id="message" type="text"
+           placeholder="Mesajınızı yazın">
+
+    <button id="send" disabled>Gönder</button>
+
+    <hr>
+
+    <h3>Dosya Gönderme</h3>
+
+    <input type="file" id="fileInput">
+
+    <button id="sendFile" disabled>
+        Dosya Gönder
+    </button>
+
+    <br><br>
+
+    Kuyruğa eklenen: <progress id="progress" value="0" max="100"></progress>
+    <span id="percentage">%0</span>
+
+    <br><br>
+
+    <a id="download" hidden>Dosyayı İndir</a>
+
+    <hr>
+
+    <h3>İşlem Kayıtları</h3>
+
+    <pre id="logs"></pre>
+
+    <script src="webrtc.js"></script>
+    <script src="sender.js"></script>
+    <script src="stats.js"></script>
+
+<script>
+const el = id => document.getElementById(id);
+function bindChannel(ch, outgoing) {
+    dataChannel = ch;
+    if (!outgoing) attachReceiver(ch);
+    ch.onopen = () => {
+        log('Kanal açık. Rol: ' + (outgoing ? 'Gönderici' : 'Alıcı'));
+        sendButton.disabled = fileButton.disabled = !outgoing;
+        showStats();
+    };
+    ch.onclose = () => {
+        sendButton.disabled = fileButton.disabled = true;
+        log('Kanal kapandı. Yeniden bağlanmak için sayfayı yenileyin.');
+    };
+}
+async function negotiate(action) {
+    try {
+        let input;
+        if (action !== 'offer') {
+            input = JSON.parse(el('inputSDP').value);
+            if (input.type !== (action === 'answer' ? 'offer' : 'answer') ||
+                typeof input.sdp !== 'string' || input.sdp.length > 131072)
+                throw new Error('SDP biçimini kontrol edin.');
+        }
+        if (action === 'apply') {
+            await sender.setRemoteDescription(input);
+            el('apply').disabled = true;
+            return;
+        }
+        el('offer').disabled = el('answer').disabled = true;
+        sender = new RTCPeerConnection({iceServers: []});
+        sender.onconnectionstatechange = () => log('Durum: ' + sender.connectionState);
+        if (action === 'offer') {
+            bindChannel(sender.createDataChannel('LocalDrop', {ordered:true}), true);
+            await sender.setLocalDescription(await sender.createOffer());
+        } else {
+            sender.ondatachannel = e => bindChannel(e.channel, false);
+            await sender.setRemoteDescription(input);
+            await sender.setLocalDescription(await sender.createAnswer());
+        }
+        await waitForIce(sender);
+        el('outputSDP').value = JSON.stringify(sender.localDescription);
+        el('apply').disabled = action !== 'offer';
+        log('Çıktı hazır.');
+    } catch (e) { log(e.message + ' Gerekirse sayfayı yenileyin.'); }
+}
+for (const action of ['offer','answer','apply']) el(action).onclick = () => negotiate(action);
+</script>
+</body>
+</html>

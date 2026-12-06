@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:,">
+    <title>LocalDrop - Alıcı / Uçtan Uca Deneme</title>
+    <style>
+        body { font-family: -apple-system, system-ui, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #1d1d1f; }
+        h1 { font-size: 22px; margin-bottom: 4px; } h2 { font-size: 16px; margin: 0 0 8px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .card { border: 1px solid #e5e5ea; border-radius: 12px; padding: 14px; margin-top: 16px; }
+        .note { background: #f5f5f7; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; }
+        button { padding: 7px 12px; border-radius: 8px; border: 1px solid #c7c7cc; background: #fff; cursor: pointer; }
+        button.ok { background: #1f9d55; color: #fff; border-color: #1f9d55; }
+        button.no { background: #d93025; color: #fff; border-color: #d93025; }
+        button:disabled { opacity: .5; }
+        ul { padding-left: 18px; } li { margin: 6px 0; }
+        progress { width: 100%; height: 14px; }
+        #log { background: #111; color: #d7ffd7; padding: 12px; border-radius: 8px; height: 280px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+        .muted { color: #6e6e73; font-size: 13px; }
+        table { border-collapse: collapse; width: 100%; font-size: 13px; }
+        td, th { border-bottom: 1px solid #e5e5ea; padding: 6px; text-align: left; }
+        @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <h1>LocalDrop – Alıcı ve uçtan uca deneme</h1>
+    <p class="muted">Helper: <b id="status">bağlanıyor…</b> · Bu cihaz: <code id="me">-</code></p>
+    <p class="note">
+        Bu sayfa entegrasyon denemesi içindir; Ela'nın asıl arayüzünün (<code>ui/</code>) yerine geçmez.
+        Gönderme kısmı Yaren'in <code>sender/</code> modülünü, alma kısmı Selinay'ın <code>receiver/</code> modülünü kullanır.
+        Mutlaka <code>http://127.0.0.1:8787/receiver/</code> adresinden açın.
+    </p>
+
+    <div class="grid">
+        <section class="card">
+            <h2>Gönder (Yaren'in modülü)</h2>
+            <input type="file" id="file">
+            <ul id="peers"><li class="muted">Cihaz bekleniyor…</li></ul>
+            <progress id="sendProgress" value="0" max="100"></progress>
+            <p class="muted" id="sendState">-</p>
+            <button id="sendCancel" disabled>Gönderimi iptal et</button>
+        </section>
+
+        <section class="card">
+            <h2>Al (Selinay'ın modülü)</h2>
+            <ul id="offers"><li class="muted">Gelen teklif yok.</li></ul>
+            <progress id="recvProgress" value="0" max="100"></progress>
+            <p class="muted" id="recvState">-</p>
+            <button id="recvCancel" disabled>Alımı iptal et</button>
+        </section>
+    </div>
+
+    <section class="card">
+        <h2>Bu tarayıcıda kayıtlı dosyalar (IndexedDB)</h2>
+        <table>
+            <thead><tr><th>Dosya</th><th>Boyut</th><th>Kalıcı parça</th><th>Durum</th><th></th></tr></thead>
+            <tbody id="files"></tbody>
+        </table>
+    </section>
+
+    <section class="card">
+        <h2>Kayıt</h2>
+        <pre id="log"></pre>
+    </section>
+
+    <script src="../shared/protocol.js"></script>
+    <script src="../shared/chunk.js"></script>
+    <script src="../shared/hash.js"></script>
+    <script src="../sender/helper-client.js"></script>
+    <script src="../sender/transfer.js"></script>
+    <script src="../sender/session.js"></script>
+    <script src="storage.js"></script>
+    <script src="receiver-core.js"></script>
+    <script src="receiver-session.js"></script>
+
+    <script>
+    (async () => {
+        const $ = id => document.getElementById(id);
+        const t0 = performance.now();
+        const fmt = b => b < 1048576 ? (b / 1024).toFixed(1) + " KiB" : (b / 1048576).toFixed(2) + " MiB";
+
+        function log(text) {
+            const s = ((performance.now() - t0) / 1000).toFixed(2).padStart(7);
+            $("log").textContent += s + " s  " + text + "\n";
+            $("log").scrollTop = $("log").scrollHeight;
+        }
+
+        for (const name of ["LocalDropProtocol", "LocalDropChunk", "LocalDropHash", "HelperClient", "LocalDropSender", "LocalDropReceiver"]) {
+            if (!window[name]) log("⚠️ " + name + " yüklenemedi. shared/, sender/ ve receiver/ aynı branch'te olmalı.");
+        }
+
+        const storage = await LocalDropReceiverStorage.openIndexedDBStorage();
+        const helper = new HelperClient();
+        let peers = [];
+
+        // ---------------- Gönderici (Yaren) ----------------
+        const sender = new LocalDropSender(helper, async e => {
+            if (e.state === "QUEUED") {
+                $("sendProgress").value = e.percentage;
+                return;
+            }
+            if (e.state === "ACK_RECEIVED") {
+                $("sendState").textContent = `ACK: ${e.nextIndex}/${e.totalChunks} (%${e.percentage})`;
+                return;
+            }
+            log("gönderici: " + e.state + (e.reason ? " — " + e.reason : ""));
+            $("sendState").textContent = e.state;
+
+            if (e.state === "CHANNEL_OPEN") {
+                try { await sender.send(); } catch (err) { log("gönderim hatası: " + err.message); }
+            }
+            if (e.state === "COMPLETE") {
+                log(`✅ Gönderim tamam: ${e.fileName}, ${e.seconds.toFixed(2)} s, ${e.mbps.toFixed(1)} Mbit/s`);
+            }
+            $("sendCancel").disabled = !sender.current;
+        });
+
+        function renderPeers() {
+            const ul = $("peers");
+            ul.replaceChildren();
+            if (!peers.length) {
+                ul.innerHTML = '<li class="muted">Ağda başka LocalDrop cihazı yok.</li>';
+                return;
+            }
+            for (const p of peers) {
+                const li = document.createElement("li");
+                const b = document.createElement("button");
+                b.textContent = "Gönder → " + p.displayName;
+                b.onclick = async () => {
+                    const file = $("file").files[0];
+                    if (!file) { alert("Önce dosya seç."); return; }
+                    try {
+                        log(`Teklif: ${file.name} (${fmt(file.size)}) → ${p.displayName}`);
+                        await sender.offer(file, p.deviceId);
+                        $("sendCancel").disabled = false;
+                    } catch (err) {
+                        log("teklif hatası: " + err.message);
+                    }
+                };
+                li.append(b);
+                ul.append(li);
+            }
+        }
+
+        $("sendCancel").onclick = () => sender.cancel();
+
+        // ---------------- Alıcı (Selinay) ----------------
+        const offers = new Map();
+
+        const receiver = new LocalDropReceiver(helper, storage, async e => {
+            switch (e.state) {
+                case "OFFER":
+                    offers.set(e.transferId, e);
+                    renderOffers();
+                    log(`📩 Teklif geldi: ${e.fileName} (${fmt(e.size)})`);
+                    return;
+                case "OFFER_WITHDRAWN":
+                    offers.delete(e.transferId);
+                    renderOffers();
+                    log("Teklif geri çekildi.");
+                    return;
+                case "PROGRESS":
+                    $("recvProgress").value = e.percentage;
+                    $("recvState").textContent = `Kalıcı: ${e.nextIndex}/${e.totalChunks}`;
+                    return;
+                case "ACK_SENT":
+                    return;
+                case "READY":
+                    log(e.resumed
+                        ? `↻ Devam: ${e.nextIndex}/${e.totalChunks} parça zaten kayıtlı.`
+                        : `Kayıt açıldı (${e.totalChunks} parça).`);
+                    break;
+                case "ICE_PAIR":
+                    log(`ICE çifti: yerel ${e.local} ⇄ uzak ${e.remote}`);
+                    return;
+                case "COMPLETE":
+                    log(`✅ Alındı ve SHA-256 doğrulandı: ${e.fileName} (alım ${Math.round(e.receiveMs)} ms, hash ${Math.round(e.hashMs)} ms)`);
+                    break;
+                case "ERROR":
+                    log(`❌ Alıcı hatası ${e.code || ""}: ${e.reason}`);
+                    break;
+                default:
+                    log("alıcı: " + e.state + (e.reason ? " — " + e.reason : ""));
+            }
+            $("recvState").textContent = e.state;
+            $("recvCancel").disabled = !receiver.current;
+            await refreshFiles();
+        });
+
+        function renderOffers() {
+            const ul = $("offers");
+            ul.replaceChildren();
+            if (!offers.size) {
+                ul.innerHTML = '<li class="muted">Gelen teklif yok.</li>';
+                return;
+            }
+            for (const [id, o] of offers) {
+                const name = (peers.find(p => p.deviceId === o.fromDeviceId) || {}).displayName || o.fromDeviceId.slice(0, 8);
+                const li = document.createElement("li");
+                li.textContent = `${name}: ${o.fileName} (${fmt(o.size)}) `;
+                const ok = Object.assign(document.createElement("button"), { textContent: "Kabul", className: "ok" });
+                const no = Object.assign(document.createElement("button"), { textContent: "Ret", className: "no" });
+                ok.onclick = async () => {
+                    offers.delete(id); renderOffers();
+                    try { await receiver.accept(id); $("recvCancel").disabled = false; }
+                    catch (err) { log("kabul hatası: " + err.message); }
+                };
+                no.onclick = () => {
+                    offers.delete(id); renderOffers();
+                    try { receiver.reject(id, "Alıcı reddetti."); log("Teklif reddedildi."); }
+                    catch (err) { log("ret hatası: " + err.message); }
+                };
+                li.append(ok, " ", no);
+                ul.append(li);
+            }
+        }
+
+        $("recvCancel").onclick = () => receiver.cancel();
+
+        async function refreshFiles() {
+            const rows = await storage.listFiles();
+            $("files").replaceChildren(...rows.map(f => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `<td></td><td>${fmt(f.size)}</td><td>${f.nextIndex}/${f.totalChunks}</td><td>${f.state}</td><td></td>`;
+                tr.firstChild.textContent = f.fileName; // dosya adı güvenli yazılır
+                const cell = tr.lastChild;
+                if (f.state === "COMPLETED") {
+                    const save = Object.assign(document.createElement("button"), { textContent: "Kaydet" });
+                    save.onclick = async () => {
+                        const blob = await receiver.getBlob(f.fileKey, f.mime);
+                        const url = URL.createObjectURL(blob);
+                        Object.assign(document.createElement("a"), { href: url, download: f.fileName }).click();
+                        setTimeout(() => URL.revokeObjectURL(url), 10000);
+                    };
+                    cell.append(save, " ");
+                }
+                const del = Object.assign(document.createElement("button"), { textContent: "Sil" });
+                del.onclick = async () => { await storage.deleteFile(f.fileKey); refreshFiles(); };
+                cell.append(del);
+                return tr;
+            }));
+            if (!rows.length) $("files").innerHTML = '<tr><td colspan="5" class="muted">Kayıt yok.</td></tr>';
+        }
+
+        // ---------------- Helper bağlantısı ----------------
+        helper.onReady = id => {
+            $("status").textContent = "bağlı";
+            $("me").textContent = id;
+            receiver.start();
+            log("Helper hazır (LOCAL_READY).");
+        };
+        helper.onPeers = list => {
+            peers = list;
+            renderPeers();
+            renderOffers();
+        };
+        helper.onError = e => log("helper hatası: " + (e.message || e.code));
+        helper.onClose = () => {
+            $("status").textContent = "bağlantı kapandı (yeniden deneniyor)";
+            peers = [];
+            renderPeers();
+        };
+
+        await refreshFiles();
+        helper.connect();
+    })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LocalDrop | Dosya Paylaşımı</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="app-container">
+
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">
+                <span class="logo-icon">L</span>
+                <span>LocalDrop</span>
+            </div>
+
+            <div class="connection-status">
+                <span class="status-dot"></span>
+                <span>Bağlantı bekleniyor</span>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+
+            <section class="welcome-section">
+                <h1>Dosyalarını kolayca paylaş.</h1>
+                <p>Aynı ağdaki cihazlar arasında hızlı ve güvenli dosya aktarımı.</p>
+            </section>
+
+            <div class="content-grid">
+
+                <!-- Device Selection -->
+                <section class="panel devices-panel">
+                    
+<div class="section-heading">
+    <h2>Cihazlar</h2>
+    <span class="device-count" id="deviceCount">0 cihaz</span>
+</div>
+
+<div class="device-list" id="deviceList">
+    <div class="empty-state" id="emptyDevices">
+        <div class="empty-icon">⌕</div>
+        <h3>Henüz cihaz bulunamadı</h3>
+        <p>Aynı ağa bağlı cihazlar burada görünecek.</p>
+    </div>
+</div>
+
+                </section>
+
+                <!-- File Selection -->
+                <section class="panel transfer-panel">
+                    <div class="section-heading">
+                        <h2>Dosya gönder</h2>
+                    </div>
+
+                    <div class="upload-area">
+                        <div class="upload-icon">↑</div>
+                        <h3>Dosyanı buraya bırak</h3>
+                        <p>veya bilgisayarından bir dosya seç</p>
+
+                        <button type="button" class="select-button">
+                            Dosya seç
+                        </button>
+
+                        <input type="file" id="fileInput" hidden>
+                    </div>
+
+                    
+<div class="selected-file" id="selectedFile">
+    <div class="file-info">
+        <div class="file-icon">📄</div>
+
+        <div class="file-details">
+            <p class="file-name">Henüz dosya seçilmedi.</p>
+            <p class="file-meta"></p>
+        </div>
+
+        <button type="button" class="remove-file" hidden>
+            ✕
+        </button>
+    </div>
+</div>
+
+
+                    <button type="button" class="send-button" disabled>
+                        Gönder
+                    </button>
+                </section>
+
+            </div>
+
+            <!-- Transfer History -->
+            <section class="panel transfers-panel">
+                <div class="section-heading">
+                    <h2>Dosya aktarımları</h2>
+                </div>
+
+                <div class="empty-state">
+                    <p>Henüz aktif bir dosya aktarımı yok.</p>
+                </div>
+            </section>
+
+        </main>
+
+        <footer class="footer">
+            <p>LocalDrop · Yerel ağ üzerinden dosya paylaşımı</p>
+        </footer>
+
+    </div>
+<script src="app.js"></script>
+</body>
+</html>
