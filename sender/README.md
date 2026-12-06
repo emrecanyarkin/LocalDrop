@@ -282,3 +282,212 @@ bilgisayar arasındaki aktarım henüz test edilmemiştir.
 - Kalıcı ACK üzerinden aktarım süresi ölçümü.
 - İki fiziksel bilgisayar arasında dosya aktarımı.
 - Wireshark ve PCAP trafik analizi.
+
+
+## Sender Session Entegrasyonu (07.12.2026)
+
+### Dosyalar
+
+| Dosya | Görevi |
+|---|---|
+| helper-client.js | Helper WebSocket bağlantısı ve cihaz keşfi |
+| transfer.js | SHA-256, FILE_OFFER ve CHUNK oluşturma |
+| session.js | Teklif, WebRTC bağlantısı ve dosya gönderimi |
+| session-test.html | Örnek gönderici entegrasyon ekranı |
+| sender.test.cjs | Temel gönderici ve helper testleri |
+| transfer.test.cjs | Ortak protokol uyumluluk testleri |
+| session.test.cjs | Gönderim oturumu testleri |
+
+### Script yükleme sırası
+
+```html
+<script src="/shared/protocol.js"></script>
+<script src="/shared/chunk.js"></script>
+<script src="/shared/hash.js"></script>
+<script src="/sender/helper-client.js"></script>
+<script src="/sender/transfer.js"></script>
+<script src="/sender/session.js"></script>
+```
+
+### Çalıştırma
+
+Ortak test sürümünde helper, shared ve sender
+klasörlerinin birlikte bulunması gerekir.
+
+Helper yapılandırması hazırlandıktan sonra proje kökünde:
+
+```bash
+npm install --prefix helper
+node helper/src/main.js --config helper/config.local.json
+```
+
+Tarayıcıdan açılacak adres:
+
+http://127.0.0.1:8787/sender/session-test.html
+
+Güncel helper sürümü sender/ ve shared/ klasörlerini
+sunmalıdır. Sayfa file:// veya Live Server üzerinden
+çalıştırılmamalıdır.
+
+### UI entegrasyonu
+
+```javascript
+const helper = new HelperClient();
+
+const sender = new LocalDropSender(helper, event => {
+    console.log(event);
+
+    if (event.state === "CHANNEL_OPEN") {
+        sender.send().catch(console.error);
+    }
+
+    if (event.state === "ACK_RECEIVED") {
+        console.log("İlerleme:", event.percentage);
+    }
+
+    if (event.state === "COMPLETE") {
+        console.log("Aktarım doğrulandı.");
+    }
+});
+
+helper.onReady = deviceId => {
+    console.log("Cihaz kimliği:", deviceId);
+};
+
+helper.onPeers = peers => {
+    console.log("Cihazlar:", peers);
+};
+
+helper.connect();
+```
+
+Helper bağlantısı hazır olduğunda kullanıcı tarafından
+seçilen dosya ve hedef cihaz kimliğiyle teklif başlatılır.
+
+```javascript
+await sender.offer(file, toDeviceId);
+```
+
+İptal işlemi:
+
+```javascript
+sender.cancel();
+```
+
+Aynı anda tek aktif aktarım desteklenmektedir.
+
+### Gönderim akışı
+
+1. Dosya boyutu kontrol edilir.
+2. SHA-256 hesaplanır.
+3. FILE_OFFER helper üzerinden gönderilir.
+4. ACCEPT veya REJECT beklenir.
+5. ACCEPT sonrasında SDP_OFFER oluşturulur.
+6. SDP_ANSWER ve ICE mesajları işlenir.
+7. Güvenilir ve sıralı DataChannel açılır.
+8. Dosya ortak CHUNK formatında gönderilir.
+9. FILE_END gönderilir.
+10. Son kalıcı ACK ve COMPLETE doğrulanır.
+
+### UI olayları
+
+| Olay | Açıklama |
+|---|---|
+| HASHING | SHA-256 hesaplanıyor |
+| OFFER_SENT | Teklif gönderildi |
+| ACCEPTED | Alıcı kabul etti |
+| REJECTED | Alıcı reddetti |
+| SDP_OFFER_SENT | SDP teklifi gönderildi |
+| SDP_ANSWER_RECEIVED | SDP yanıtı alındı |
+| CONNECTION_STATE | WebRTC bağlantı durumu |
+| CHANNEL_OPEN | Dosya gönderimi başlatılabilir |
+| SENDING | Gönderim başladı |
+| QUEUED | Kuyruğa eklenen parça oranı |
+| ACK_RECEIVED | Kalıcı olarak onaylanan ilerleme |
+| FILE_END_SENT | Alıcı doğrulaması bekleniyor |
+| COMPLETE | Aktarım başarıyla doğrulandı |
+| CANCELLED | Aktarım iptal edildi |
+| CANCEL | Karşı taraf aktarımı iptal etti |
+| ERROR | Aktarım hatası |
+| PAUSED | Bağlantı kesildi |
+
+### Receiver ile beklenen mesaj yapıları
+
+DataChannel etiketi: file
+
+Parça boyutu: 32768 bayt (32 KiB).
+
+CHUNK paketleri shared/chunk.js içerisindeki
+encodeChunk() ile oluşturulur.
+
+Kontrol mesajları ortak JSON zarfını kullanır.
+Aşağıdaki örnekler yalnızca payload alanlarıdır.
+
+ACK:
+
+```json
+{
+    "nextIndex": 2
+}
+```
+
+nextIndex, ilk eksik kalıcı parçanın indeksidir.
+ACK, IndexedDB kayıt işlemi tamamlandıktan sonra
+gönderilmelidir.
+
+FILE_END:
+
+```json
+{}
+```
+
+COMPLETE:
+
+```json
+{
+    "size": 32769,
+    "sha256": "<64 karakterlik küçük harfli hex>"
+}
+```
+
+COMPLETE, alıcı tüm dosyayı birleştirip SHA-256
+doğrulamasını tamamladıktan sonra gönderilmelidir.
+
+Son ACK alınmadan veya COMPLETE içerisindeki boyut
+ve SHA-256 eşleşmeden başarı gösterilmez.
+
+### Performans ölçümü
+
+- Süre ilk CHUNK gönderilirken başlatılır.
+- Son kalıcı ACK göndericiye ulaştığında durdurulur.
+- Ortalama hız Mbps cinsinden hesaplanır.
+- bufferedAmount ile gönderim kuyruğu kontrol edilir.
+- Kuyruğa ekleme ve onaylanan ilerleme ayrı gösterilir.
+
+### Otomatik testler
+
+Ortak shared klasörünün mevcut olduğu proje kökünde:
+
+```bash
+node --test sender/sender.test.cjs sender/transfer.test.cjs sender/session.test.cjs
+```
+
+| Test grubu | Sonuç |
+|---|---|
+| Sender ve helper | 11/11 |
+| Shared uyumluluğu | 15/15 |
+| Session | 18/18 |
+| Toplam | 44/44 |
+
+### Entegrasyon durumu
+
+- Sender oturum kodu ve örnek ekran hazırlandı.
+- Ortak CHUNK ve SHA-256 fonksiyonları kullanılıyor.
+- Session testlerinde WebRTC, signaling ve receiver
+  davranışları simüle edildi.
+- Yeni örnek ekranın gerçek ortak sistemde testi bekleniyor.
+- Gerçek receiver ile ACK ve COMPLETE uyumluluğu
+  doğrulanmalıdır.
+- İki fiziksel bilgisayar arasında aktarım testi bekleniyor.
+- Kesintiden devam (RESUME) henüz tamamlanmadı.
+- Son hash doğrulama süresinin ayrı ölçümü bekleniyor.
