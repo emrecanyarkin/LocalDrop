@@ -119,3 +119,15 @@ test('zaman aşımında eş çıkar', async () => {
   d._checkTimeouts();
   assert.deepStrictEqual(left, ['timeout']);
 });
+
+test('otomatik arayüz seçimi sanal arayüzleri atlar (Windows/VirtualBox/Hyper-V)', () => {
+  const ipv4 = (address) => [{ family: 'IPv4', address, netmask: '255.255.255.0', internal: false }];
+  const win = {
+    'vEthernet (WSL)': ipv4('172.28.16.1'),
+    'VirtualBox Host-Only Network': ipv4('192.168.56.1'),
+    'Wi-Fi': ipv4('172.20.10.4'),
+  };
+  assert.strictEqual(u.selectInterface(undefined, win).name, 'Wi-Fi');
+  const mac = { utun3: ipv4('10.8.0.2'), bridge100: ipv4('192.168.64.1'), en0: ipv4('172.20.10.3') };
+  assert.strictEqual(u.selectInterface(undefined, mac).name, 'en0');
+});

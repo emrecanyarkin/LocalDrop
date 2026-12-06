@@ -35,6 +35,25 @@ const CONTENT_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.map': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
+};
+
+// Repo kök klasörü (helper/src/../..)
+const REPO_ROOT = path.join(__dirname, '..', '..');
+
+// Diğer modüllerin tarayıcı kodları da AYNI kökenden (127.0.0.1:8787) sunulur;
+// böylece Ela'nın arayüzü ve Yaren/Selinay'ın tarayıcı kodu /bridge'e bağlanabilir.
+//   http://127.0.0.1:8787/ui/...       -> ui/
+//   http://127.0.0.1:8787/shared/...   -> shared/
+//   http://127.0.0.1:8787/sender/...   -> sender/
+//   http://127.0.0.1:8787/receiver/... -> receiver/
+const DEFAULT_MOUNTS = {
+  '/ui/': path.join(REPO_ROOT, 'ui'),
+  '/shared/': path.join(REPO_ROOT, 'shared'),
+  '/sender/': path.join(REPO_ROOT, 'sender'),
+  '/receiver/': path.join(REPO_ROOT, 'receiver'),
 };
 
 class HelperServer {
@@ -45,6 +64,7 @@ class HelperServer {
     discovery, // getPeers() ve 'peers-changed' olayı olan nesne
     signal, // send(msg) ve 'message' olayı olan nesne (SignalClient)
     staticDir = path.join(__dirname, '..', 'public'),
+    mounts = DEFAULT_MOUNTS,
     tokenTtlMs = 60000,
     helloTimeoutMs = 5000,
   }) {
@@ -54,6 +74,7 @@ class HelperServer {
     this.discovery = discovery;
     this.signal = signal;
     this.staticDir = path.resolve(staticDir);
+    this.mounts = Object.entries(mounts).map(([prefix, dir]) => [prefix, path.resolve(dir)]);
     this.tokenTtlMs = tokenTtlMs;
     this.helloTimeoutMs = helloTimeoutMs;
 
@@ -146,10 +167,32 @@ class HelperServer {
       res.writeHead(400).end();
       return;
     }
+
+    // Gizli dosyalar (.env, .git ...) ve node_modules asla sunulmaz
+    if (rel.split('/').some((seg) => seg.startsWith('.') || seg === 'node_modules')) {
+      res.writeHead(403).end('Forbidden');
+      return;
+    }
+
+    // "/ui" gibi sonda / olmayan klasör adresini "/ui/"ye yönlendir
+    const bare = this.mounts.find(([prefix]) => rel === prefix.slice(0, -1));
+    if (bare) {
+      res.writeHead(302, { Location: bare[0] }).end();
+      return;
+    }
+
+    // Hangi klasörden sunulacak? (/ui/, /sender/ ... yoksa helper/public)
+    let baseDir = this.staticDir;
+    const mount = this.mounts.find(([prefix]) => rel.startsWith(prefix));
+    if (mount) {
+      baseDir = mount[1];
+      rel = '/' + rel.slice(mount[0].length);
+    }
+
     if (rel.endsWith('/')) rel += 'index.html';
-    const file = path.resolve(this.staticDir, '.' + rel);
+    const file = path.resolve(baseDir, '.' + rel);
     // Klasör dışına çıkmayı (../) engelle
-    if (file !== this.staticDir && !file.startsWith(this.staticDir + path.sep)) {
+    if (file !== baseDir && !file.startsWith(baseDir + path.sep)) {
       res.writeHead(403).end('Forbidden');
       return;
     }

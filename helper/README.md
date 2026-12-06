@@ -39,10 +39,13 @@ UDP keşfi, localhost sunucusu, Origin/tabToken kontrollü köprü; daha sonra m
 | `src/bridge-server.js` | localhost HTTP sunucusu, `/tab-token`, `/bridge` köprüsü |
 | `src/main.js` | Yardımcı servisin ana programı (hepsini birlikte çalıştırır) |
 | `src/make-config.js` | `config.local.json` oluşturur (kalıcı deviceId ile) |
+| `src/set-server.js` | `config.local.json` içindeki sunucu adresini günceller (örn. `node helper/src/set-server.js 172.20.10.5`) |
 | `public/index.html` | Köprüyü ve eş listesini gösteren test sayfası |
 | `config.example.json` | Yapılandırma örneği (gizli bilgi içermez) |
 | `package.json`, `package-lock.json` | `ws` bağımlılığı ve `"type": "commonjs"` (kök klasöre ES Modules ayarı eklense bile helper bozulmaz) |
 | `test/*.test.js` | Birim ve entegrasyon testleri |
+| `KURULUM_VE_TEST.md` | Test bilgisayarlarına kurulum ve okul testi yönergesi |
+| `kanit/` | Wireshark kaydı (`udp-kesif.pcapng`) ve paket analizi |
 
 ## Çalıştırma (proje kök klasöründe)
 
@@ -73,7 +76,7 @@ node helper/src/discovery-demo.js --name "Zeynep Mac" [--iface en0]
 |---|---|
 | `deviceId` | Kalıcı UUID v4; `make-config.js` üretir. S'de kayıtlı olmalı. |
 | `displayName` | 1–64 karakter |
-| `interfaceName` | Boşsa ilk uygun IPv4 arayüzü (Mac'te genelde `en0`) |
+| `interfaceName` | Boşsa en uygun IPv4 arayüzü seçilir: Wi-Fi/Ethernet öne alınır, sanal/VPN arayüzleri (VirtualBox, Hyper-V vEthernet, utun, docker...) sona atılır. Mac'te genelde `en0`, Windows'ta `Wi-Fi`. |
 | `port` | Varsayılan 8787 |
 | `signallingUrl` | Örn. `wss://S_IP:8443/signal`. **Yalnızca `wss://` kabul edilir**; `ws://` verilirse program başlamaz (token şifresiz gitmesin diye). Boşsa S'ye bağlanılmaz. |
 | `deviceToken` | 64 hex, Emrecan'dan gelir. **Gizli: paylaşma, repoya ekleme.** |
@@ -91,6 +94,7 @@ node helper/src/discovery-demo.js --name "Zeynep Mac" [--iface en0]
 - Mesaj: `v=1`, `messageId`, `deviceId`, `transferId=null`, `payload: { app: "LocalDrop", displayName, signallingId }`, en fazla 1 KiB.
 
 ### Yerel sunucu ve köprü
+- Diğer modüllerin tarayıcı kodu da aynı kökenden sunulur, böylece `/bridge`'e bağlanabilirler: `/ui/` → `ui/`, `/shared/` → `shared/`, `/sender/` → `sender/`, `/receiver/` → `receiver/`. Kök (`/`) helper test sayfasıdır. Gizli dosyalar (`.` ile başlayan) ve `node_modules` sunulmaz.
 - Yalnızca `127.0.0.1`'e bağlanır. `Host` başlığı `127.0.0.1:8787` veya `localhost:8787` değilse 403 (DNS rebinding koruması).
 - `/bridge` için `Origin` yalnızca `http://127.0.0.1:8787` veya `http://localhost:8787` olabilir.
 - Sayfa `GET /tab-token` ile token alır: 60 sn geçerli, **tek kullanımlık**, `Cache-Control: no-store`, CORS başlığı yok. Tarayıcı `Sec-Fetch-Site` gönderiyorsa yalnızca `same-origin` kabul edilir.
@@ -146,16 +150,17 @@ await d.start();
 
 ## Test sonuçları
 
-- Birim + entegrasyon testleri: 28/28 geçti (Node 22, Linux; `ws` paketiyle). Önceki 27 testlik sürüm macOS'ta (Node 26) geçti; Emrecan 24 testlik sürümü doğruladı.
+- Birim + entegrasyon testleri: 30/30 geçti (Node 22, Linux). 28 testlik sürüm macOS'ta (Node 26) geçti; Emrecan 24 testlik sürümü doğruladı.
+  - Yeni: `ui/`, `shared/` gibi klasörlerin sunulması, gizli dosya/`node_modules` engeli; Windows sanal arayüzlerini atlayan otomatik arayüz seçimi.
   - Host/Origin/token kontrolleri, token tekrar kullanımı, LOCAL_HELLO zaman aşımı, klasör dışına çıkma denemesi.
   - Sahte WSS sunucusuyla: rootCA ile kayıt, güvenilmeyen sertifikanın reddi, yanlış token.
   - `ws://` sinyalleşme adresinin reddi; LOCAL_HELLO'da eksik/hatalı ortak alanların reddi; ikili mesajın reddi.
   - S'nin WebSocket ping'ine pong verilmesi.
 - Emrecan'ın denemesi (9009ac3, tek bilgisayar, gerçek S): iki helper köprüsü S'ye bağlandı; REGISTER → FILE_OFFER → ACCEPT → SDP/ICE → CANCEL akışı geçti.
 - **Yapılacak:**
-  - En az 3 eşle fiziksel LAN denemesi; katılma ≤ 4 sn, ayrılma ≤ 8 sn ölçümü.
-  - Wireshark'ta UDP HELLO/GOODBYE paket açıklaması.
-  - İki fiziksel bilgisayarda gerçek S ile REGISTER ve mesaj iletimi.
+  - En az 3 eşle fiziksel LAN denemesi; katılma ≤ 4 sn, ayrılma ≤ 8 sn ölçümü (yönerge: `KURULUM_VE_TEST.md`).
+- Wireshark (5 Aralık, tek bilgisayar): 19 HELLO + 1 GOODBYE yakalandı, HELLO aralığı 2,00 sn ±3 ms. Ayrıntı: `kanit/UDP_PAKET_ANALIZI.md`.
+    - İki fiziksel bilgisayarda gerçek S ile REGISTER ve mesaj iletimi.
 
 ## İki bilgisayarla UDP testi
 
