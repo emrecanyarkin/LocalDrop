@@ -1,0 +1,9 @@
+{
+  "name": "localdrop-helper",
+  "private": true,
+  "type": "commonjs",
+  "description": "LocalDrop UDP keşfi ve yerel yardımcı servis (Zeynep Uz)",
+  "dependencies": {
+    "ws": "8.23.1"
+  }
+}
