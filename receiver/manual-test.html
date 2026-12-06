@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:,">
+    <title>LocalDrop - Alıcı Elle Test (IndexedDB)</title>
+    <style>
+        body { font-family: -apple-system, system-ui, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px; color: #1d1d1f; }
+        h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 24px; }
+        .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+        button { padding: 8px 12px; border-radius: 8px; border: 1px solid #c7c7cc; background: #fff; cursor: pointer; font-size: 14px; }
+        button.main { background: #0a66ff; color: #fff; border-color: #0a66ff; }
+        button:disabled { opacity: .5; cursor: default; }
+        .note { background: #f5f5f7; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; }
+        progress { width: 100%; height: 14px; }
+        #log { background: #111; color: #d7ffd7; padding: 12px; border-radius: 8px; height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+        table { border-collapse: collapse; width: 100%; font-size: 13px; }
+        td, th { border-bottom: 1px solid #e5e5ea; padding: 6px; text-align: left; }
+    </style>
+</head>
+<body>
+    <h1>LocalDrop – Alıcı elle test sayfası</h1>
+    <p class="note">
+        Bu sayfa ağ kullanmaz. Sahte bir gönderici, bilgisayarında üretilen sahte bir dosyayı
+        parça parça alıcıya verir. Alıcı parçaları <b>gerçek IndexedDB</b>'ye yazar,
+        ACK üretir ve SHA-256 ile doğrular. Gerçek iki bilgisayarlı aktarımın yerine geçmez.
+    </p>
+
+    <h2>1. Test dosyası</h2>
+    <div class="row">
+        <label>Boyut:
+            <select id="size">
+                <option value="1048576">1 MiB</option>
+                <option value="10485760" selected>10 MiB</option>
+                <option value="104857600">100 MiB</option>
+            </select>
+        </label>
+        <label>Tohum (içerik): <input id="seed" type="number" value="1" style="width:60px"></label>
+    </div>
+
+    <h2>2. Senaryolar</h2>
+    <div class="row">
+        <button class="main" id="full">A) Tam aktarım</button>
+        <button id="cut30">B) %30'da kes</button>
+        <button id="cut70">C) %70'te kes</button>
+        <button id="resume">D) Kalınan yerden devam et</button>
+        <button id="reload">E) Sayfayı yenile (devam bilgisi kaybolmamalı)</button>
+    </div>
+    <div class="row">
+        <button id="corrupt">F) Bozuk parça</button>
+        <button id="wrongFile">G) Yanlış dosyayla devam</button>
+        <button id="quota">H) Depolama doldu (benzetim)</button>
+        <button id="clear">Depoyu temizle</button>
+    </div>
+    <progress id="progress" value="0" max="100"></progress>
+
+    <h2>3. IndexedDB'deki kayıtlar</h2>
+    <table>
+        <thead><tr><th>Dosya</th><th>Boyut</th><th>Kalıcı parça</th><th>Durum</th><th></th></tr></thead>
+        <tbody id="files"></tbody>
+    </table>
+
+    <h2>4. Kayıt</h2>
+    <pre id="log"></pre>
+
+    <script src="../shared/protocol.js"></script>
+    <script src="../shared/chunk.js"></script>
+    <script src="../shared/hash.js"></script>
+    <script src="storage.js"></script>
+    <script src="receiver-core.js"></script>
+
+    <script>
+    (async () => {
+        const CHUNK = 32768;
+        const $ = id => document.getElementById(id);
+        const SENDER = "11111111-1111-4111-8111-111111111111";
+        const RECEIVER = "22222222-2222-4222-8222-222222222222";
+
+        const logEl = $("log");
+        const t0 = performance.now();
+        function log(text) {
+            const s = ((performance.now() - t0) / 1000).toFixed(2).padStart(7);
+            logEl.textContent += s + " s  " + text + "\n";
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        let storage;
+        try {
+            storage = await LocalDropReceiverStorage.openIndexedDBStorage();
+            log("IndexedDB açıldı.");
+        } catch (e) {
+            log("HATA: IndexedDB açılamadı: " + e.message);
+            return;
+        }
+
+        // Tohuma göre her seferinde AYNI içerik (sayfa yenilense de)
+        const fileCache = new Map();
+        async function makeFile() {
+            const size = Number($("size").value);
+            const seed = Number($("seed").value);
+            const key = size + ":" + seed;
+            if (fileCache.has(key)) return fileCache.get(key);
+
+            const data = new Uint8Array(size);
+            let x = seed >>> 0;
+            for (let i = 0; i < size; i++) {
+                x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+                data[i] = x >>> 24;
+            }
+            const sha256 = await LocalDropHash.calculateSHA256(data);
+            const f = { data, size, sha256, totalChunks: Math.ceil(size / CHUNK) };
+            fileCache.set(key, f);
+            return f;
+        }
+
+        function offerFor(file) {
+            return {
+                v: 1, type: "FILE_OFFER", messageId: crypto.randomUUID(),
+                deviceId: SENDER, transferId: crypto.randomUUID(),
+                payload: {
+                    toDeviceId: RECEIVER, fileName: "test-" + file.size + ".bin",
+                    size: file.size, mime: "application/octet-stream",
+                    chunkSize: CHUNK, totalChunks: file.totalChunks, sha256: file.sha256
+                }
+            };
+        }
+
+        function control(type, transferId, payload = {}) {
+            return JSON.stringify({ v: 1, type, messageId: crypto.randomUUID(),
+                deviceId: SENDER, transferId, payload });
+        }
+
+        let ackCount = 0;
+        async function newReceiver(store, offer) {
+            ackCount = 0;
+            const core = new LocalDropReceiverCore({
+                storage: store,
+                ownDeviceId: RECEIVER,
+                onEvent: e => {
+                    if (e.state === "PROGRESS") {
+                        $("progress").value = e.percentage;
+                    } else if (e.state === "ACK_SENT") {
+                        ackCount++;
+                    } else if (e.state === "COMPLETE") {
+                        log(`✅ COMPLETE: SHA-256 eşleşti. Alım ${Math.round(e.receiveMs)} ms, hash ${Math.round(e.hashMs)} ms, tekrar gelen parça ${e.duplicates}.`);
+                    } else if (e.state === "ERROR") {
+                        log(`❌ ERROR ${e.code}: ${e.reason}`);
+                    } else if (e.state === "PAUSED") {
+                        log(`⏸ PAUSED: ${e.reason} — kalıcı parça ${e.nextIndex}/${e.totalChunks}`);
+                    } else if (e.state === "READY") {
+                        log(e.resumed
+                            ? `↻ Eski kayıt bulundu: ${e.nextIndex}/${e.totalChunks} parça zaten diskte.`
+                            : `Yeni kayıt açıldı (${e.totalChunks} parça).`);
+                    }
+                }
+            });
+            const prepared = await core.prepare(offer);
+            const sent = [];
+            core.attachChannel(text => {
+                const m = JSON.parse(text);
+                sent.push(m);
+                if (m.type !== "ACK") log("alıcı -> " + m.type + " " + JSON.stringify(m.payload));
+            });
+            return { core, prepared, sent };
+        }
+
+        // Sahte gönderici: from..to parçalarını gönderir
+        async function pushChunks(core, file, transferId, from, to, corruptAt = -1) {
+            for (let i = from; i < to; i++) {
+                const slice = file.data.subarray(i * CHUNK, Math.min((i + 1) * CHUNK, file.size));
+                const packet = LocalDropChunk.encodeChunk(transferId, i, new Uint8Array(slice));
+                if (i === corruptAt) packet[33] ^= 0xff; // payloadLength alanını boz
+                core.handleData(packet.buffer);
+                if (i % 64 === 63) await core.chain;
+                if (core.state !== "RECEIVING") break;
+            }
+            await core.chain;
+        }
+
+        async function run(name, fn) {
+            for (const b of document.querySelectorAll("button")) b.disabled = true;
+            log("—— " + name + " ——");
+            try { await fn(); } catch (e) { log("Beklenmeyen hata: " + e.message); }
+            for (const b of document.querySelectorAll("button")) b.disabled = false;
+            await refresh();
+        }
+
+        async function cutAt(ratio) {
+            const file = await makeFile();
+            // Temiz başlangıç: bu dosyanın eski kaydını sil
+            await storage.deleteFile(LocalDropReceiverStorage.fileKeyOf(file.size, file.sha256));
+            const offer = offerFor(file);
+            const { core } = await newReceiver(storage, offer);
+            const stop = Math.floor(file.totalChunks * ratio);
+            await pushChunks(core, file, offer.transferId, 0, stop);
+            await core.detachChannel("Benzetim: bağlantı koptu");
+            log(`${stop} parça gönderildi, ${ackCount} ACK üretildi. Şimdi D) ile devam et veya E) ile sayfayı yenile.`);
+        }
+
+        $("full").onclick = () => run("Tam aktarım", async () => {
+            const file = await makeFile();
+            const offer = offerFor(file);
+            const { core, prepared, sent } = await newReceiver(storage, offer);
+            await pushChunks(core, file, offer.transferId, prepared.nextIndex, file.totalChunks);
+            core.handleData(control("FILE_END", offer.transferId));
+            await core.chain;
+            const acks = sent.filter(m => m.type === "ACK").map(m => m.payload.nextIndex);
+            log(`ACK sayısı ${acks.length}; ilk ACK'ler: ${acks.slice(0, 4).join(", ")} … son: ${acks.at(-1)}`);
+        });
+
+        $("cut30").onclick = () => run("%30'da kesinti", () => cutAt(0.3));
+        $("cut70").onclick = () => run("%70'te kesinti", () => cutAt(0.7));
+
+        $("resume").onclick = () => run("Devam", async () => {
+            const file = await makeFile();
+            const offer = offerFor(file); // YENİ transferId, aynı dosya
+            const { core, prepared, sent } = await newReceiver(storage, offer);
+            const state = sent.find(m => m.type === "RESUME_STATE");
+            log(`RESUME_STATE nextIndex=${state.payload.nextIndex}; gönderici buradan devam ediyor.`);
+            await pushChunks(core, file, offer.transferId, prepared.nextIndex, file.totalChunks);
+            core.handleData(control("FILE_END", offer.transferId));
+            await core.chain;
+        });
+
+        $("reload").onclick = () => {
+            log("Sayfa yenileniyor…");
+            setTimeout(() => location.reload(), 300);
+        };
+
+        $("corrupt").onclick = () => run("Bozuk parça", async () => {
+            const file = await makeFile();
+            const offer = offerFor(file);
+            const { core } = await newReceiver(storage, offer);
+            await pushChunks(core, file, offer.transferId, 0, file.totalChunks, 5);
+            log(`Durum: ${core.state}. Bozuk parçadan önceki ${core.nextIndex} parça kalıcı kaldı.`);
+        });
+
+        $("wrongFile").onclick = () => run("Yanlış dosyayla devam", async () => {
+            const file = await makeFile();
+            const offer = offerFor(file);
+            const { core } = await newReceiver(storage, offer);
+            await pushChunks(core, file, offer.transferId, 0, Math.min(3, file.totalChunks));
+            log("Gönderici başka bir dosyanın özetiyle RESUME_REQUEST gönderiyor…");
+            core.handleData(control("RESUME_REQUEST", offer.transferId, {
+                size: file.size, sha256: "f".repeat(64)
+            }));
+            await core.chain;
+        });
+
+        $("quota").onclick = () => run("Depolama doldu (bellekte benzetim)", async () => {
+            const file = await makeFile();
+            const fake = LocalDropReceiverStorage.createMemoryStorage({ quotaBytes: Math.floor(file.size / 2) });
+            const offer = offerFor(file);
+            const { core } = await newReceiver(fake, offer);
+            await pushChunks(core, file, offer.transferId, 0, file.totalChunks);
+            log(`Durum: ${core.state}. Sığan ${core.nextIndex} parça korunuyor.`);
+        });
+
+        $("clear").onclick = () => run("Temizle", async () => {
+            for (const f of await storage.listFiles()) await storage.deleteFile(f.fileKey);
+            log("Tüm kayıtlar silindi.");
+        });
+
+        async function refresh() {
+            const rows = await storage.listFiles();
+            $("files").replaceChildren(...rows.map(f => {
+                const tr = document.createElement("tr");
+                const mb = (f.size / 1048576).toFixed(2) + " MiB";
+                tr.innerHTML = `<td>${f.fileName}</td><td>${mb}</td><td>${f.nextIndex} / ${f.totalChunks}</td><td>${f.state}</td><td></td>`;
+                if (f.state === "COMPLETED") {
+                    const b = document.createElement("button");
+                    b.textContent = "Kaydet";
+                    b.onclick = async () => {
+                        const bytes = await storage.readFile(f.fileKey);
+                        const url = URL.createObjectURL(new Blob([bytes], { type: f.mime }));
+                        const a = Object.assign(document.createElement("a"), { href: url, download: f.fileName });
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 5000);
+                    };
+                    tr.lastChild.append(b);
+                }
+                return tr;
+            }));
+            if (!rows.length) $("files").innerHTML = `<tr><td colspan="5">Kayıt yok.</td></tr>`;
+        }
+
+        await refresh();
+        const pending = (await storage.listFiles()).filter(f => f.state !== "COMPLETED");
+        if (pending.length) {
+            log(`Yarım kalmış ${pending.length} kayıt bulundu (ör. ${pending[0].nextIndex}/${pending[0].totalChunks}). D) ile devam edebilirsin.`);
+        }
+    })();
+    </script>
+</body>
+</html>
