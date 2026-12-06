@@ -86,10 +86,15 @@ function isValidIP(value) {
 
 
 function validateFileOffer(payload) {
+        if (!isUUID(payload.toDeviceId)) {
+        return { valid: false, error: "Invalid target device ID." };
+    }
     if (typeof payload.fileName !== "string" ||
         payload.fileName.length < 1 ||
         payload.fileName.length > 255 ||
         payload.fileName.includes("/") ||
+        payload.fileName.includes("\0") ||
+        /[\u0001-\u001f\u007f]/.test(payload.fileName) ||
         payload.fileName.includes("\\") ||
         payload.fileName === "." ||
         payload.fileName === "..") {
@@ -267,6 +272,101 @@ function validateReject(payload) {
     return { valid: true, error: null };
 }
 
+function validateSDP(payload) {
+    const allowedKeys = ["toDeviceId", "sdp"];
+
+    if (Object.keys(payload).some(key => !allowedKeys.includes(key)) ||
+        !isUUID(payload.toDeviceId)) {
+        return { valid: false, error: "Invalid SDP target device ID." };
+    }
+
+    if (typeof payload.sdp !== "string" ||
+        payload.sdp.length < 1 ||
+        payload.sdp.length > 128 * 1024) {
+        return { valid: false, error: "Invalid SDP description." };
+    }
+
+    return { valid: true, error: null };
+}
+
+function validateICE(payload) {
+    const allowedKeys = ["toDeviceId", "candidate"];
+
+    if (Object.keys(payload).some(key => !allowedKeys.includes(key)) ||
+        !isUUID(payload.toDeviceId)) {
+        return { valid: false, error: "Invalid ICE target device ID." };
+    }
+
+    const candidate = payload.candidate;
+
+    // ICE candidate null olabilir.
+    if (candidate === null) {
+        return { valid: true, error: null };
+    }
+
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+        return { valid: false, error: "Invalid ICE candidate." };
+    }
+
+    const requiredKeys = ["candidate"];
+    const optionalKeys = ["sdpMid", "sdpMLineIndex", "usernameFragment"];
+    const allowedCandidateKeys = [...requiredKeys, ...optionalKeys];
+
+    if (!requiredKeys.every(key => Object.hasOwn(candidate, key)) ||
+        Object.keys(candidate).some(key => !allowedCandidateKeys.includes(key))) {
+        return { valid: false, error: "Invalid ICE candidate fields." };
+    }
+
+    if (typeof candidate.candidate !== "string" ||
+        candidate.candidate.length > 4096) {
+        return { valid: false, error: "Invalid ICE candidate string." };
+    }
+
+    if (candidate.sdpMid != null &&
+        (typeof candidate.sdpMid !== "string" || candidate.sdpMid.length > 256)) {
+        return { valid: false, error: "Invalid sdpMid." };
+    }
+
+    if (candidate.sdpMLineIndex != null &&
+        (!Number.isInteger(candidate.sdpMLineIndex) ||
+         candidate.sdpMLineIndex < 0 ||
+         candidate.sdpMLineIndex > 65535)) {
+        return { valid: false, error: "Invalid sdpMLineIndex." };
+    }
+
+    if (candidate.usernameFragment != null &&
+        (typeof candidate.usernameFragment !== "string" ||
+         candidate.usernameFragment.length > 256)) {
+        return { valid: false, error: "Invalid usernameFragment." };
+    }
+
+    return { valid: true, error: null };
+}
+
+function validateCancelError(payload) {
+    const allowedKeys = ["code", "reason"];
+
+    if (
+        Object.keys(payload).some(key => !allowedKeys.includes(key)) ||
+        typeof payload.code !== "string" ||
+        payload.code.length < 1 ||
+        payload.code.length > 64
+    ) {
+        return { valid: false, error: "Invalid error code." };
+    }
+
+    if (
+        typeof payload.reason !== "string" ||
+        payload.reason.length > 256
+    ) {
+        return { valid: false, error: "Invalid error reason." };
+    }
+
+    return { valid: true, error: null };
+}
+
+
+
     function validateMessage(message) {
         if (
             message === null ||
@@ -359,7 +459,16 @@ if (message.type === "ACCEPT") {
 if (message.type === "REJECT") {
     return validateReject(message.payload);
 }
+if (message.type === "CANCEL" || message.type === "ERROR") {
+    return validateCancelError(message.payload);
+}
+if (message.type === "SDP_OFFER" || message.type === "SDP_ANSWER") {
+    return validateSDP(message.payload);
+}
 
+if (message.type === "ICE") {
+    return validateICE(message.payload);
+}
 return { valid: true, error: null };
     }
 
@@ -377,6 +486,8 @@ return { valid: true, error: null };
         validateLocalHello,
         validateDiscoveryMessage,
         validateLocalReady,
+        validateSDP,
+        validateICE,
         validateMessage
     };
 

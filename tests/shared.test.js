@@ -153,6 +153,7 @@ test("Valid FILE_OFFER", () => {
         deviceId: TEST_UUID,
         transferId: TEST_UUID,
         payload: {
+            toDeviceId: TEST_UUID,
             fileName: "test.pdf",
             size: 65536,
             mime: "application/pdf",
@@ -472,6 +473,265 @@ test("FILE_OFFER requires a valid transferId", () => {
         deviceId: TEST_UUID,
         transferId: null,
         payload: {}
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("Valid SDP_OFFER", () => {
+    const message = {
+        v: 1,
+        type: "SDP_OFFER",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: TEST_UUID,
+            sdp: "v=0\r\no=- 123 2 IN IP4 127.0.0.1"
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, true);
+});
+
+test("Valid SDP_ANSWER", () => {
+    const message = {
+        v: 1,
+        type: "SDP_ANSWER",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: TEST_UUID,
+            sdp: "v=0\r\no=- 123 2 IN IP4 127.0.0.1"
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, true);
+});
+
+test("SDP rejects invalid target device ID", () => {
+    const message = {
+        v: 1,
+        type: "SDP_OFFER",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: "invalid-id",
+            sdp: "v=0"
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("SDP rejects empty description", () => {
+    const message = {
+        v: 1,
+        type: "SDP_OFFER",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: TEST_UUID,
+            sdp: ""
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("Valid ICE with null candidate", () => {
+    const message = {
+        v: 1,
+        type: "ICE",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: TEST_UUID,
+            candidate: null
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, true);
+});
+
+test("Valid ICE candidate object", () => {
+    const message = {
+        v: 1,
+        type: "ICE",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: TEST_UUID,
+            candidate: {
+                candidate: "candidate:1 1 UDP 2122260223 192.168.1.10 5000 typ host",
+                sdpMid: "0",
+                sdpMLineIndex: 0,
+                usernameFragment: "abc123"
+            }
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, true);
+});
+
+test("ICE rejects invalid target device ID", () => {
+    const message = {
+        v: 1,
+        type: "ICE",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: "invalid-id",
+            candidate: null
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("ICE rejects invalid candidate index", () => {
+    const message = {
+        v: 1,
+        type: "ICE",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: TEST_UUID,
+            candidate: {
+                candidate: "candidate:test",
+                sdpMLineIndex: -1
+            }
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("FILE_OFFER requires a valid target device ID", () => {
+    const message = {
+        v: 1,
+        type: "FILE_OFFER",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: "invalid-id",
+            fileName: "photo.jpg",
+            size: 1000,
+            mime: "image/jpeg",
+            chunkSize: 32768,
+            totalChunks: 1,
+            sha256: "a".repeat(64)
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("FILE_OFFER accepts a valid target device ID", () => {
+    const message = {
+        v: 1,
+        type: "FILE_OFFER",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            toDeviceId: TEST_UUID,
+            fileName: "photo.jpg",
+            size: 1000,
+            mime: "image/jpeg",
+            chunkSize: 32768,
+            totalChunks: 1,
+            sha256: "a".repeat(64)
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, true);
+});
+
+test("Valid CANCEL message", () => {
+    const message = {
+        v: 1,
+        type: "CANCEL",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            code: "USER_CANCELLED",
+            reason: "Transfer cancelled by user."
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, true);
+});
+
+test("Valid ERROR message", () => {
+    const message = {
+        v: 1,
+        type: "ERROR",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            code: "HASH_MISMATCH",
+            reason: "File integrity check failed."
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, true);
+});
+
+test("CANCEL rejects empty error code", () => {
+    const message = {
+        v: 1,
+        type: "CANCEL",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            code: "",
+            reason: "Cancelled."
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("ERROR rejects long reason", () => {
+    const message = {
+        v: 1,
+        type: "ERROR",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            code: "HASH_MISMATCH",
+            reason: "a".repeat(257)
+        }
+    };
+
+    assert.equal(protocol.validateMessage(message).valid, false);
+});
+
+test("CANCEL rejects unknown payload fields", () => {
+    const message = {
+        v: 1,
+        type: "CANCEL",
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload: {
+            code: "USER_CANCELLED",
+            reason: "Cancelled.",
+            extra: "not allowed"
+        }
     };
 
     assert.equal(protocol.validateMessage(message).valid, false);
