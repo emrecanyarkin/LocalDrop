@@ -1,6 +1,15 @@
 
 (function (root) {
     const PROTOCOL_VERSION = 1;
+    const ERROR_CODES = [
+    "INVALID_FRAME",
+    "HASH_MISMATCH",
+    "RESUME_MISMATCH",
+    "STORAGE_QUOTA",
+    "INCOMPLETE_TRANSFER",
+    "STORAGE_ERROR",
+    "INTERNAL_ERROR"
+];
 
     const MESSAGE_TYPES = [
         "REGISTER",
@@ -365,7 +374,44 @@ function validateCancelError(payload) {
     return { valid: true, error: null };
 }
 
+function validateNextIndex(payload) {
+    if (
+        Object.keys(payload).length !== 1 ||
+        !Object.prototype.hasOwnProperty.call(payload, "nextIndex") ||
+        !Number.isInteger(payload.nextIndex) ||
+        payload.nextIndex < 0 ||
+        payload.nextIndex > 3200
+    ) {
+        return { valid: false, error: "INVALID_PAYLOAD" };
+    }
 
+    return { valid: true, error: null };
+}
+
+function validateSizeAndHash(payload) {
+    if (
+        Object.keys(payload).length !== 2 ||
+        !Object.prototype.hasOwnProperty.call(payload, "size") ||
+        !Object.prototype.hasOwnProperty.call(payload, "sha256") ||
+        !Number.isInteger(payload.size) ||
+        payload.size < 1 ||
+        payload.size > 104857600 ||
+        typeof payload.sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(payload.sha256)
+    ) {
+        return { valid: false, error: "INVALID_PAYLOAD" };
+    }
+
+    return { valid: true, error: null };
+}
+
+function validateFileEnd(payload) {
+    if (Object.keys(payload).length !== 0) {
+        return { valid: false, error: "INVALID_PAYLOAD" };
+    }
+
+    return { valid: true, error: null };
+}
 
     function validateMessage(message) {
         if (
@@ -469,12 +515,24 @@ if (message.type === "SDP_OFFER" || message.type === "SDP_ANSWER") {
 if (message.type === "ICE") {
     return validateICE(message.payload);
 }
+if (message.type === "ACK" || message.type === "RESUME_STATE") {
+    return validateNextIndex(message.payload);
+}
+
+if (message.type === "RESUME_REQUEST" || message.type === "COMPLETE") {
+    return validateSizeAndHash(message.payload);
+}
+
+if (message.type === "FILE_END") {
+    return validateFileEnd(message.payload);
+}
 return { valid: true, error: null };
     }
 
     const protocol = {
         PROTOCOL_VERSION,
         MESSAGE_TYPES,
+        ERROR_CODES,
         isUUID,
         validateFileOffer,
         validateRegister,
