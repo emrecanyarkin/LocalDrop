@@ -491,3 +491,117 @@ node --test sender/sender.test.cjs sender/transfer.test.cjs sender/session.test.
 - İki fiziksel bilgisayar arasında aktarım testi bekleniyor.
 - Kesintiden devam (RESUME) henüz tamamlanmadı.
 - Son hash doğrulama süresinin ayrı ölçümü bekleniyor.
+
+
+## RESUME ve Receiver Entegrasyonu (07.12.2026)
+
+Bu bölüm sender modülünün en güncel durumunu göstermektedir.
+Yukarıdaki önceki geliştirme aşamaları tarihsel kayıt niteliğindedir.
+
+### Tamamlanan Geliştirmeler
+
+- DataChannel açıldıktan sonra RESUME_STATE mesajı beklenir.
+- Yeni dosya aktarımında nextIndex = 0 kullanılır.
+- Kesintiden sonra ilk eksik parçadan itibaren gönderim yapılır.
+- Alıcıda kayıtlı parçalar yeniden gönderilmez.
+- Geçersiz, tekrarlanan veya farklı cihazdan gelen
+  RESUME_STATE mesajları dikkate alınmaz.
+- RESUME_STATE alınamazsa 2 saniye sonra
+  RESUME_REQUEST gönderilir.
+- 10 saniye içinde devam bilgisi alınamazsa
+  aktarım PAUSED durumuna geçer.
+- Bağlantı kesilirse dosya yeniden teklif edilerek
+  aktarım kaldığı yerden sürdürülebilir.
+- Son kalıcı ACK ve SHA-256 doğrulaması olmadan
+  aktarım başarılı sayılmaz.
+- Tüm parçalar alıcıda kayıtlıysa yalnızca FILE_END
+  gönderilir ve son doğrulama beklenir.
+
+### Yeni UI Olayları
+
+| Olay | Açıklama |
+|---|---|
+| WAITING_RESUME | Alıcıdan devam bilgisi bekleniyor |
+| RESUME_STATE | İlk eksik parça ve kalan veri bilgisi alındı |
+
+RESUME_STATE olayının alanları:
+
+- nextIndex
+- totalChunks
+- percentage
+- remainingBytes
+
+ACK_RECEIVED ve QUEUED olayları devam edilen
+aktarımın başlangıç ilerlemesini de gösterir.
+
+### Güncellenen Performans Ölçümü
+
+- Süre ilk yeni CHUNK gönderilirken başlatılır.
+- Son kalıcı ACK alındığında ölçüm durdurulur.
+- Devam edilen aktarımda yalnızca yeniden gönderilmesi
+  gereken veri miktarı hız hesabına dahil edilir.
+- Tüm parçalar kayıtlıysa süre ve hız sıfır olarak raporlanır.
+- COMPLETE mesajında dosya boyutu ve SHA-256 doğrulanır.
+
+Ortalama hız (Mbps):
+
+(gönderilen yeni bayt sayısı x 8) /
+(aktarım süresi x 1.000.000)
+
+COMPLETE olayına eklenen alanlar:
+
+- sentBytes: Bu aktarımda gönderilen dosya verisi.
+- resumeIndex: Gönderimin başladığı parça indeksi.
+
+### Güncel Otomatik Test Sonuçları
+
+| Test grubu | Sonuç |
+|---|---|
+| Sender ve helper | 11/11 |
+| Transfer ve ortak protokol | 15/15 |
+| Sender session ve RESUME | 28/28 |
+| Receiver core ve session | 21/21 |
+| Toplam | 75/75 |
+
+Başarısız test: 0
+
+Sender test komutu:
+
+```bash
+node --test sender/sender.test.cjs sender/transfer.test.cjs sender/session.test.cjs
+```
+
+Receiver entegrasyon test komutu:
+
+```bash
+node --test receiver/test/receiver.test.cjs receiver/test/session.test.cjs
+```
+
+Testler origin/test/okul branch'inin b26af57
+sürümünden oluşturulan ayrı bir yerel çalışma
+klasöründe güncel sender dosyalarıyla gerçekleştirildi.
+
+### Doğrulanan Senaryolar
+
+- Normal dosya aktarımı.
+- İlk eksik parçadan itibaren gönderim.
+- Geçersiz RESUME_STATE kontrolü.
+- Tekrarlanan RESUME_STATE kontrolü.
+- Kesinti sırasında aktarımın duraklatılması.
+- Devam edilen aktarımda doğru hız hesabı.
+- Son ACK ve SHA-256 doğrulaması.
+- Receiver ile 100 parçalık dosya aktarımı.
+- Receiver ile %70 kesinti, yeniden teklif ve COMPLETE.
+- Mevcut sender ve receiver işlevlerinin korunması.
+
+### Kalan Testler
+
+- RESUME_REQUEST zamanlayıcısı ve yanıt alınamaması testi.
+- Güncel RESUME mekanizmasının gerçek WebRTC ile testi.
+- Gerçek helper ve signaling ile uçtan uca aktarım.
+- İki fiziksel bilgisayar arasında LAN testi.
+- UI üzerinde devam ve ilerleme durumlarının doğrulanması.
+- Wireshark ve PCAP analizi.
+
+75 otomatik testin tamamı başarılıdır. Ancak bu
+sonuçlar gerçek fiziksel ağ testinin yerine geçmez.
