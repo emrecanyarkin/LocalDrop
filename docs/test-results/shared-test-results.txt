@@ -1,0 +1,53 @@
+PASS: UUID validation
+PASS: Valid HELLO message
+PASS: Valid GOODBYE message
+PASS: Valid LOCAL_HELLO message
+PASS: Valid LOCAL_READY message
+PASS: LOCAL_HELLO rejects empty tabToken
+PASS: LOCAL_READY rejects invalid ownDeviceId
+PASS: Invalid protocol version
+PASS: CHUNK UUID conversion
+PASS: CHUNK encode and decode
+PASS: Valid FILE_OFFER
+PASS: Invalid FILE_OFFER size
+PASS: Valid REGISTER
+PASS: Valid REGISTERED
+PASS: Valid PEER_LIST
+PASS: PEER_LIST rejects invalid deviceId
+PASS: PEER_LIST rejects invalid IP
+PASS: PEER_LIST accepts valid IPv6
+PASS: PEER_LIST rejects invalid IPv6
+PASS: PEER_LIST rejects invalid lastSeenMs
+PASS: Valid ACCEPT
+PASS: Valid REJECT
+PASS: ACCEPT rejects non-empty payload
+PASS: REJECT rejects long reason
+PASS: Invalid CHUNK payload size
+PASS: Empty CHUNK is rejected
+PASS: Corrupted CHUNK is rejected
+PASS: Truncated CHUNK is rejected
+PASS: CHUNK payload length mismatch is rejected
+PASS: Invalid CHUNK offset is rejected
+PASS: Invalid CHUNK index is rejected
+PASS: REGISTER must have null transferId
+PASS: FILE_OFFER requires a valid transferId
+PASS: Valid SDP_OFFER
+PASS: Valid SDP_ANSWER
+PASS: SDP rejects invalid target device ID
+PASS: SDP rejects empty description
+PASS: Valid ICE with null candidate
+PASS: Valid ICE candidate object
+PASS: ICE rejects invalid target device ID
+PASS: ICE rejects invalid candidate index
+PASS: FILE_OFFER requires a valid target device ID
+PASS: FILE_OFFER accepts a valid target device ID
+PASS: Valid CANCEL message
+PASS: Valid ERROR message
+PASS: CANCEL rejects empty error code
+PASS: ERROR rejects long reason
+PASS: CANCEL rejects unknown payload fields
+PASS: SHA-256 calculation
+PASS: SHA-256 verification
+
+Passed tests: 50
+Failed tests: 0

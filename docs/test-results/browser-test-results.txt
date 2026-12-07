@@ -1,0 +1,7 @@
+İki ana /ui/ ekranı: gerçek helper bağlantısı, cihaz listesi ve receiver başlatılması başarılı.
+Ret: karşı ekranda REJECTED; DataChannel açılmadı, alıcı dosya kaydı oluşmadı.
+ui-32769.bin: ana UI üzerinden teklif/kabul, WebRTC, kalıcı ACK, SHA-256, COMPLETE ve Kaydet başarılı; içerik birebir aynı.
+ui-1MiB.bin: ana UI üzerinden teklif/kabul, WebRTC, kalıcı ACK, SHA-256, COMPLETE ve Kaydet başarılı; içerik birebir aynı.
+UI yenilenince tamamlanmış dosya ve Kaydet düğmesi IndexedDB üzerinden geri geldi.
+Sil: kayıt kaldırıldı; yeniden yüklemede geri gelmedi.
+Kapsam: aynı MacBook, iki localhost origin, gerçek S/helper/WebRTC/IndexedDB. UDP eş listesi simüle; fiziksel LAN ve RESUME doğrulanmadı.

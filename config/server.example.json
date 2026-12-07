@@ -1,0 +1,16 @@
+{
+  "serverId": "REPLACE_WITH_CANONICAL_UUID",
+  "host": "REPLACE_WITH_SERVER_IPV4",
+  "port": 8443,
+  "tls": {
+    "key": "server.key",
+    "cert": "server.pem"
+  },
+  "devices": [
+    {
+      "displayName": "Client A",
+      "deviceId": "REPLACE_WITH_CLIENT_UUID",
+      "deviceToken": "REPLACE_WITH_PRIVATE_64_HEX_TOKEN"
+    }
+  ]
+}

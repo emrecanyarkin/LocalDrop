@@ -1,8 +1,11 @@
 # Yapılandırma örnekleri
 
-Emrecan ve ilgili modül sahipleri gerçek config biçimini burada belgeleyebilir.
-S IP adresi henüz doğrulanmadı. Kaynak belgede 192.168.1.10 yalnızca örnektir.
+- `server.example.json`: S config'inin şeması; yer tutucularla doğrudan çalışmaz.
+- `../helper/config.example.json`: istemci config örneği; gerçek kimlik/token/CA içermez.
+- Sertifika yolları S config'inin bulunduğu klasöre, helper caFile yolu helper
+  config'inin bulunduğu klasöre göre çözülür.
 
-Gizli token içeren yerel dosyalar `*.local.json` adıyla tutulabilir ve repoya girmez.
-Örnekler `*.example.json` olabilir; gerçek değer veya özel anahtar içermemelidir.
-CA güven kökü dağıtımı ile özel anahtar dağıtımını karıştırmayın.
+Başka bilgisayarda yeni ortam ve cihaz kaydı hazırlığı kök README'de açıklanır.
+Mevcut çalışan kurulumda config/CA/anahtar üretme veya bunların üzerine yazma.
+`*.local.json`, `signaling/local/`, `helper/certs/` ve özel anahtarlar Git dışındadır.
+Güven kökü rootCA.pem istemcilere verilebilir; CA özel anahtarı istemcilere verilmez.

@@ -1,7 +1,11 @@
 # Okul ortak ön test sürümü
 
 Bu sürüm, aşağıdaki kaynakları Emrecan'ın signaling sürümü üzerinde birleştirir.
-Henüz gerçek iki bilgisayar arasında dosya aktarımı doğrulanmış değildir.
+Bu belge ilk hazırlanırken fiziksel aktarım henüz doğrulanmamıştı. 7 Aralık
+tarihinde ekip iki MacBook ile gerçek aktarım yaptı; sonraki ekip raporları daha
+yeni branch çalışmaları da içerebilir. Bu teslimin sabit kodu b26af57 olup,
+bu hazırlık oturumunda fiziksel deneyler yeniden yapılmadı. Güncel teslim kapsamı
+için kök README ve docs/TESLIM_DOGRULAMA.md esas alınmalıdır.
 
 | Modül | Kaynak commit | Durum |
 |---|---|---|
