@@ -2,6 +2,16 @@
 const assert = require("node:assert/strict");
 
 const protocol = require("../shared/protocol.js");
+function makeTransferMessage(type, payload) {
+    return {
+        v: 1,
+        type,
+        messageId: TEST_UUID,
+        deviceId: TEST_UUID,
+        transferId: TEST_UUID,
+        payload
+    };
+}
 const chunk = require("../shared/chunk.js");
 const hash = require("../shared/hash.js");
 
@@ -735,6 +745,100 @@ test("CANCEL rejects unknown payload fields", () => {
     };
 
     assert.equal(protocol.validateMessage(message).valid, false);
+});
+test("ACK accepts valid nextIndex", () => {
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("ACK", { nextIndex: 0 })).valid,
+        true
+    );
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("ACK", { nextIndex: 3200 })).valid,
+        true
+    );
+});
+
+test("ACK rejects invalid nextIndex", () => {
+    for (const nextIndex of [-1, 3201, 1.5, "5"]) {
+        assert.equal(
+            protocol.validateMessage(makeTransferMessage("ACK", { nextIndex })).valid,
+            false
+        );
+    }
+});
+
+test("RESUME_STATE validates nextIndex", () => {
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("RESUME_STATE", { nextIndex: 10 })).valid,
+        true
+    );
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("RESUME_STATE", { nextIndex: -1 })).valid,
+        false
+    );
+});
+
+test("RESUME_REQUEST validates size and sha256", () => {
+    const validPayload = {
+        size: 1,
+        sha256: "a".repeat(64)
+    };
+
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("RESUME_REQUEST", validPayload)).valid,
+        true
+    );
+
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("RESUME_REQUEST", {
+            size: 0,
+            sha256: "a".repeat(64)
+        })).valid,
+        false
+    );
+
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("RESUME_REQUEST", {
+            size: 1,
+            sha256: "A".repeat(64)
+        })).valid,
+        false
+    );
+});
+
+test("COMPLETE validates size and sha256", () => {
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("COMPLETE", {
+            size: 104857600,
+            sha256: "b".repeat(64)
+        })).valid,
+        true
+    );
+
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("COMPLETE", {
+            size: 104857601,
+            sha256: "b".repeat(64)
+        })).valid,
+        false
+    );
+});
+
+test("FILE_END requires an empty payload", () => {
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("FILE_END", {})).valid,
+        true
+    );
+
+    assert.equal(
+        protocol.validateMessage(makeTransferMessage("FILE_END", { size: 100 })).valid,
+        false
+    );
+});
+
+test("ERROR_CODES contains common receiver error codes", () => {
+    assert.equal(protocol.ERROR_CODES.includes("INCOMPLETE_TRANSFER"), true);
+    assert.equal(protocol.ERROR_CODES.includes("STORAGE_ERROR"), true);
+    assert.equal(protocol.ERROR_CODES.includes("INTERNAL_ERROR"), true);
 });
 
 async function runHashTests() {
