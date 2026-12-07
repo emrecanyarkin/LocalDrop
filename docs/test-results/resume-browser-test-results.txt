@@ -1,0 +1,8 @@
+İki ana /ui/ ekranı: gerçek helper bağlantısı, cihaz listesi ve receiver başlatılması başarılı.
+Ret: karşı ekranda REJECTED; DataChannel açılmadı, alıcı dosya kaydı oluşmadı.
+PASS resume 30%: durable nextIndex=96/320; reload=true; first sent=96; 224 remaining chunks; ACK -> COMPLETE; downloaded bytes match
+PASS resume 70%: durable nextIndex=224/320; reload=false; first sent=224; 96 remaining chunks; ACK -> COMPLETE; downloaded bytes match
+PASS changed content with same filename/size: new hash, nextIndex=0, new full transfer; original partial record preserved. SHA-256 success is expected for the new file.
+PASS explicit wrong-hash RESUME_REQUEST: RESUME_MISMATCH (receiver core + real IndexedDB; network request simulated).
+PASS original hash + tampered CHUNK on real DataChannel: HASH_MISMATCH; sender ERROR; no COMPLETE.
+Scope: one MacBook, two isolated browser origins, real WSS/helper/WebRTC/IndexedDB; simulated discovery and deliberate DataChannel close; no physical Wi-Fi test.

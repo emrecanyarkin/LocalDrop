@@ -2,24 +2,30 @@
 
 Group 10 - Yerel ağda onaya dayalı dosya paylaşımı.
 
-Bu teslim adayı, `test/okul` branch'inin **b26af57ff14c28c896adf8bda804785149f6155a**
-sürümünden yerel `main` branch'ine fast-forward ile hazırlanmıştır. Uygulama kodu
-bu kaynakla aynıdır; teslim için kurulum ve doğrulama belgeleri güncellenmiştir.
-GitHub'daki main'in güncellenmesi ayrıca kullanıcı onayı bekler.
+Bu teslim adayı, `test/okul` ortak sürümüne Yaren'in **9568004** ve Ela'nın
+**cf3f8bb** son commit'leri alınarak hazırlanmıştır. Uygulama tabanı
+`185ab366793e1c8ec90e68a9b329011e103f948c` sürümüdür. Yerel main'de birleştirme
+ve testler yapılmıştır; GitHub push işlemi ayrıca kullanıcı onayı bekler.
 
 ## Bu sürümün durumu
 
 - UDP keşfi, helper köprüsü, WSS kayıt/yönlendirme, ana UI, sender ve receiver birlikte bulunur.
 - Dosyalar 32 KiB parçalarla WebRTC DataChannel üzerinden doğrudan A'dan B'ye gider.
-  S sinyalleşme sunucusu dosya saklamaz. Alıcı IndexedDB ve SHA-256 doğrulaması kullanır.
-- 8 Aralık 2026 teslim kontrolünde 121 Node testi ve 50 shared kontrolü başarılıdır.
-  Test kapsamları ve yeniden yapılmayan fiziksel deneyler: [Teslim doğrulaması](docs/TESLIM_DOGRULAMA.md).
-- Bu sabit sürümde sender `RESUME_STATE` bilgisinden kalan parçaya atlamaz;
-  sender oturumu dosyayı sıfırdan gönderir. Receiver'ın kayıt tutması, ağda eski
-  parçaların tekrar gönderilmediğini kanıtlamaz. Bu sınırlama teslimde açıkça korunmuştur.
-- Yaren'in `9568004` devam desteği ve Ela'nın `cf3f8bb` payload doğrulaması bu
-  teslim tabanında değildir. Başka ekip branch'leri otomatik birleştirilmedi.
+  S dosya saklamaz; alıcı IndexedDB ve SHA-256 doğrulaması kullanır.
+- Sender `RESUME_STATE.nextIndex` ile ilk eksik parçadan devam eder.
+- ACK, RESUME_STATE, RESUME_REQUEST, COMPLETE ve FILE_END payload doğrulaması vardır.
+- 8 Aralık 2026 kontrolünde **131 Node testi + 57 shared kontrolü** başarılıdır.
+- Aynı MacBook'ta gerçek tarayıcı/WSS/helper/WebRTC/IndexedDB ile 10 MiB dosya
+  %30 ve %70'te kesilmiş, 96/320 ve 224/320 noktalarından devam etmiştir.
+  %30 senaryosunda alıcı sayfası ayrıca yenilenmiştir. Önceden kalıcı kaydedilen
+  parçaların yeniden gönderilmediği ve indirilen baytların aynı olduğu kontrol edilmiştir.
+- Aynı isim ve boyutta farklı içerik yeni hash ile yeni aktarım sayılır; sıfırdan
+  başlaması ve kendi hash'ini doğrulaması beklenir. Eski aktarım için yanlış hash'li
+  RESUME_REQUEST, RESUME_MISMATCH; teklif hash'i korunup veri bozulursa HASH_MISMATCH verir.
+- Bu oturumdaki tarayıcı testlerinde UDP eş listesi simüle edilmiştir; fiziksel
+  Wi-Fi kesintisi veya iki gerçek cihaz testi yeniden yapılmamıştır.
 - `http-reference/` ve `experiments/` başlangıç belgeleridir; HTTP/netem kıyası tamamlanmış değildir.
+- [Test kapsamı ve kanıt ayrımı](docs/TESLIM_DOGRULAMA.md)
 
 ## Gereksinimler
 
@@ -138,7 +144,7 @@ node --test helper/test/bridge.test.js helper/test/discovery.test.js sender/send
 node tests/shared.test.js
 ```
 
-Beklenen: ilk komutta **121/121**, shared komutunda **50/50**. Otomatik testler
+Beklenen: ilk komutta **131/131**, shared komutunda **57/57**. Otomatik testler
 geçici CA ve test kimlikleri kullanır; gerçek local/config dosyalarına gerek yoktur.
 UDP ağ testleri yerel işletim sisteminin UDP izinlerini gerektirir. Fiziksel hotspot,
 kaldığı yerden devam veya PCAP kanıtının yerine geçmez.

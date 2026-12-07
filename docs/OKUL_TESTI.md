@@ -1,3 +1,17 @@
+# Güncel ortak teslim sürümü - 8 Aralık 2026
+
+Yaren'in 9568004 ve Ela'nın cf3f8bb commit'leri ortak test/okul sürümüne alınmıştır.
+131 Node testi ve 57 shared kontrolü geçti. Gerçek tarayıcıda %30/%70 kesinti,
+alıcı sayfası yenileme, kayıtlı parçaları yeniden göndermeden devam, yanlış hash'li
+devam isteği ve yolda bozulan veri senaryoları kontrol edildi. Fiziksel cihaz
+deneyleri bu hazırlıkta yeniden yapılmadı. Güncel kurulum kök README'de,
+ayrıntılı sonuçlar docs/TESLIM_DOGRULAMA.md ve docs/test-results/ altındadır.
+
+Aşağıdaki bölüm b26af57 sürümünün tarihsel kaydıdır. Oradaki "RESUME henüz yok"
+ve 44 sender / 50 shared sayıları eski sürüme aittir; güncel durum değildir.
+
+---
+
 # Okul ortak ön test sürümü
 
 Bu sürüm, aşağıdaki kaynakları Emrecan'ın signaling sürümü üzerinde birleştirir.

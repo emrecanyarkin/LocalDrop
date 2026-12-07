@@ -46,8 +46,15 @@ PASS: Valid ERROR message
 PASS: CANCEL rejects empty error code
 PASS: ERROR rejects long reason
 PASS: CANCEL rejects unknown payload fields
+PASS: ACK accepts valid nextIndex
+PASS: ACK rejects invalid nextIndex
+PASS: RESUME_STATE validates nextIndex
+PASS: RESUME_REQUEST validates size and sha256
+PASS: COMPLETE validates size and sha256
+PASS: FILE_END requires an empty payload
+PASS: ERROR_CODES contains common receiver error codes
 PASS: SHA-256 calculation
 PASS: SHA-256 verification
 
-Passed tests: 50
+Passed tests: 57
 Failed tests: 0
