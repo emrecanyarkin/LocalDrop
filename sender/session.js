@@ -1,3 +1,4 @@
+
 (function (root) {
     "use strict";
 
@@ -103,6 +104,13 @@
                 offerSent: false,
                 queuedChunks: 0,
                 acknowledgedChunks: 0,
+                resumeIndex: undefined,
+                resumeReady: null,
+                resumeTimer: null,
+                finalAckReceived: false,
+                sentBytes: 0,
+                startTime: undefined,
+                elapsedMs: 0,
                 timer: null,
                 chain: Promise.resolve()
             };
@@ -220,6 +228,7 @@
                         "Sunucu hatası."
                     );
                 }
+
                 return;
             }
 
@@ -495,6 +504,74 @@
             });
         }
 
+        // Alıcının ilk eksik parça bilgisini bekler.
+        async waitForResume(session) {
+            if (session.resumeIndex !== undefined) {
+                return;
+            }
+
+            const ready = new Promise(resolve => {
+                session.resumeReady = resolve;
+            });
+
+            // Alıcı normalde kanal açılınca RESUME_STATE gönderir.
+            // Gelmezse iki saniye sonra tekrar istenir.
+            session.resumeTimer = setTimeout(() => {
+                if (
+                    this.current !== session ||
+                    session.resumeIndex !== undefined
+                ) {
+                    return;
+                }
+
+                const { size, sha256 } = session.offer.payload;
+
+                try {
+                    const request = this.createMessage(
+                        "RESUME_REQUEST",
+                        { size, sha256 }
+                    );
+
+                    const result =
+                        root.LocalDropProtocol.validateMessage(request);
+
+                    if (!result.valid) {
+                        throw new Error(result.error);
+                    }
+
+                    session.channel.send(
+                        JSON.stringify(request)
+                    );
+
+                } catch {
+                    this.finish(
+                        "PAUSED",
+                        "Devam bilgisi istenemedi."
+                    );
+                }
+            }, 2000);
+
+            clearTimeout(session.timer);
+
+            session.timer = setTimeout(() => {
+                if (this.current === session) {
+                    this.finish(
+                        "PAUSED",
+                        "RESUME_STATE alınamadı. Dosyayı tekrar teklif edin."
+                    );
+                }
+            }, 10000);
+
+            this.emit("WAITING_RESUME");
+
+            await ready;
+
+            clearTimeout(session.timer);
+            clearTimeout(session.resumeTimer);
+
+            session.resumeReady = null;
+        }
+
         // Ortak CHUNK formatıyla gerçek dosya gönderimi.
         async send() {
             const session = this.current;
@@ -509,19 +586,78 @@
                 );
             }
 
-            session.state = "SENDING";
-
-            const channel = session.channel;
-            const totalChunks =
-                session.offer.payload.totalChunks;
-
-            session.bufferWaits = 0;
-            session.peakBuffer = 0;
-
-            this.emit("SENDING");
+            session.state = "WAITING_RESUME";
 
             try {
-                for (let i = 0; i < totalChunks; i++) {
+                await this.waitForResume(session);
+
+                if (this.current !== session) return;
+
+                if (session.channel.readyState !== "open") {
+                    this.finish(
+                        "PAUSED",
+                        "Gönderim kanalı kapandı."
+                    );
+                    return;
+                }
+
+                session.state = "SENDING";
+
+                const channel = session.channel;
+                const totalChunks =
+                    session.offer.payload.totalChunks;
+
+                const start = session.resumeIndex;
+
+                session.bufferWaits = 0;
+                session.peakBuffer = 0;
+
+                session.queuedChunks = start;
+                session.acknowledgedChunks = start;
+
+                session.sentBytes = Math.max(
+                    0,
+                    session.file.size -
+                    start * session.offer.payload.chunkSize
+                );
+
+                const percentage = Math.floor(
+                    start * 100 / totalChunks
+                );
+
+                this.emit("RESUME_STATE", {
+                    nextIndex: start,
+                    totalChunks,
+                    percentage,
+                    remainingBytes: session.sentBytes
+                });
+
+                if (this.current !== session) return;
+
+                this.emit("SENDING");
+
+                if (this.current !== session) return;
+
+                // Arayüzde kayıtlı ilerlemeyi gösterir.
+                this.emit("QUEUED", {
+                    queuedChunks: start,
+                    totalChunks,
+                    percentage
+                });
+
+                if (this.current !== session) return;
+
+                this.emit("ACK_RECEIVED", {
+                    nextIndex: start,
+                    totalChunks,
+                    percentage,
+                    resumed: true
+                });
+
+                if (this.current !== session) return;
+
+                // Yalnızca eksik parçalar gönderilir.
+                for (let i = start; i < totalChunks; i++) {
                     const packet =
                         await root.LocalDropTransfer
                             .createChunkPacket(
@@ -543,7 +679,7 @@
                         throw new Error("Gönderim kesildi.");
                     }
 
-                    if (i === 0) {
+                    if (i === start) {
                         session.startTime = performance.now();
                     }
 
@@ -563,6 +699,8 @@
                             ((i + 1) / totalChunks) * 100
                         )
                     });
+
+                    if (this.current !== session) return;
                 }
 
                 if (this.current !== session) return;
@@ -572,9 +710,9 @@
                     {}
                 );
 
-                channel.send(JSON.stringify(endMessage));
-
                 session.state = "WAITING_COMPLETE";
+
+                channel.send(JSON.stringify(endMessage));
 
                 this.setTimeoutForSession(session, 120000);
 
@@ -593,7 +731,7 @@
             }
         }
 
-        // Selinay'ın alıcı modülüyle eşleştirilecek bölüm.
+        // Selinay'ın alıcı modülünden gelen mesajlar.
         handleDataMessage(session, data) {
             if (
                 this.current !== session ||
@@ -625,12 +763,64 @@
 
             const payload = message.payload;
 
+            // Alıcının kayıtlı ilk eksik parça numarası.
+            if (message.type === "RESUME_STATE") {
+                if (
+                    session.state !== "CHANNEL_OPEN" &&
+                    session.state !== "WAITING_RESUME"
+                ) {
+                    return;
+                }
+
+                const nextIndex = payload.nextIndex;
+
+                const totalChunks =
+                    session.offer.payload.totalChunks;
+
+                if (
+                    !Number.isSafeInteger(nextIndex) ||
+                    nextIndex < 0 ||
+                    nextIndex > totalChunks
+                ) {
+                    return;
+                }
+
+                // Aynı devam mesajı ikinci kez işlenmez.
+                if (session.resumeIndex !== undefined) {
+                    return;
+                }
+
+                session.resumeIndex = nextIndex;
+
+                clearTimeout(session.resumeTimer);
+
+                session.resumeReady?.();
+
+                return;
+            }
+
+            // Alıcının kalıcı olarak kaydettiği parçalar.
             if (message.type === "ACK") {
+                if (
+                    session.state !== "SENDING" &&
+                    session.state !== "WAITING_COMPLETE"
+                ) {
+                    return;
+                }
+
                 const nextIndex = payload.nextIndex;
 
                 if (
                     !Number.isSafeInteger(nextIndex) ||
-                    nextIndex <= session.acknowledgedChunks ||
+                    nextIndex < session.acknowledgedChunks ||
+                    (
+                        nextIndex === session.acknowledgedChunks &&
+                        (
+                            nextIndex !==
+                                session.offer.payload.totalChunks ||
+                            session.finalAckReceived
+                        )
+                    ) ||
                     nextIndex > session.queuedChunks
                 ) {
                     return;
@@ -642,8 +832,13 @@
                     session.offer.payload.totalChunks;
 
                 if (nextIndex === total) {
+                    session.finalAckReceived = true;
+
                     session.elapsedMs =
-                        performance.now() - session.startTime;
+                        session.startTime === undefined
+                            ? 0
+                            : performance.now() -
+                                session.startTime;
                 }
 
                 if (session.state === "WAITING_COMPLETE") {
@@ -659,6 +854,7 @@
                 });
             }
 
+            // Son ACK ve SHA-256 doğrulaması kontrol edilir.
             if (
                 message.type === "COMPLETE" &&
                 session.state === "WAITING_COMPLETE"
@@ -668,6 +864,7 @@
                 if (
                     payload.sha256 !== expected.sha256 ||
                     payload.size !== expected.size ||
+                    !session.finalAckReceived ||
                     session.acknowledgedChunks !==
                         expected.totalChunks
                 ) {
@@ -681,8 +878,9 @@
 
                 const seconds = session.elapsedMs / 1000;
 
+                // Yalnızca bu oturumda gönderilen baytlar.
                 const mbps = seconds > 0
-                    ? expected.size * 8 / seconds / 1000000
+                    ? session.sentBytes * 8 / seconds / 1000000
                     : 0;
 
                 this.finish("COMPLETE", null, {
@@ -690,7 +888,9 @@
                     size: expected.size,
                     sha256: expected.sha256,
                     seconds,
-                    mbps
+                    mbps,
+                    sentBytes: session.sentBytes,
+                    resumeIndex: session.resumeIndex
                 });
             }
 
@@ -742,6 +942,10 @@
             this.current = null;
 
             clearTimeout(session.timer);
+            clearTimeout(session.resumeTimer);
+
+            session.resumeReady?.();
+            session.resumeReady = null;
 
             if (session.listener) {
                 session.socket.removeEventListener(

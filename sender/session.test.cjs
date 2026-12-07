@@ -1,3 +1,4 @@
+
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -152,7 +153,26 @@ async function setup(t) {
         );
     }
 
-    async function openChannel() {
+    function receive(
+        channel,
+        type,
+        payload = {},
+        id = transferId,
+        device = receiverId
+    ) {
+        channel.onmessage({
+            data: createMessage(
+                type,
+                payload,
+                id,
+                device
+            )
+        });
+    }
+
+    // Gerçek alıcı gibi RESUME_STATE gönderir.
+    // null verilirse devam mesajı gönderilmez.
+    async function openChannel(resumeIndex = 0) {
         await emit("ACCEPT");
 
         await emit("SDP_ANSWER", {
@@ -166,6 +186,12 @@ async function setup(t) {
         channel.readyState = "open";
         channel.onopen();
 
+        if (resumeIndex !== null) {
+            receive(channel, "RESUME_STATE", {
+                nextIndex: resumeIndex
+            });
+        }
+
         return channel;
     }
 
@@ -176,6 +202,7 @@ async function setup(t) {
         transferId,
         createMessage,
         emit,
+        receive,
         openChannel
     };
 }
@@ -187,6 +214,7 @@ test("FILE_OFFER gönderilmeli", async t => {
     assert.equal(socket.sent.length, 1);
     assert.equal(socket.sent[0].type, "FILE_OFFER");
     assert.equal(socket.sent[0].transferId, transferId);
+
     assert.equal(
         socket.sent[0].payload.toDeviceId,
         receiverId
@@ -363,6 +391,7 @@ test("FILE_END gönderilmeli", async t => {
 
     assert.equal(end.type, "FILE_END");
     assert.deepEqual(end.payload, {});
+
     assert.equal(
         sender.current.state,
         "WAITING_COMPLETE"
@@ -374,17 +403,15 @@ test("Geçersiz ACK dikkate alınmamalı", async t => {
     const {
         sender,
         openChannel,
-        createMessage
+        receive
     } = await setup(t);
 
     const channel = await openChannel();
 
     await sender.send();
 
-    channel.onmessage({
-        data: createMessage("ACK", {
-            nextIndex: 99
-        })
+    receive(channel, "ACK", {
+        nextIndex: 99
     });
 
     assert.equal(
@@ -398,22 +425,25 @@ test("Geçerli ACK işlenmeli", async t => {
     const {
         sender,
         openChannel,
-        createMessage
+        receive
     } = await setup(t);
 
     const channel = await openChannel();
 
     await sender.send();
 
-    channel.onmessage({
-        data: createMessage("ACK", {
-            nextIndex: 2
-        })
+    receive(channel, "ACK", {
+        nextIndex: 2
     });
 
     assert.equal(
         sender.current.acknowledgedChunks,
         2
+    );
+
+    assert.equal(
+        sender.current.finalAckReceived,
+        true
     );
 });
 
@@ -424,24 +454,20 @@ test("Doğru hash ve COMPLETE başarıyla bitirmeli", async t => {
         socket,
         events,
         openChannel,
-        createMessage
+        receive
     } = await setup(t);
 
     const channel = await openChannel();
 
     await sender.send();
 
-    channel.onmessage({
-        data: createMessage("ACK", {
-            nextIndex: 2
-        })
+    receive(channel, "ACK", {
+        nextIndex: 2
     });
 
-    channel.onmessage({
-        data: createMessage("COMPLETE", {
-            size: 32769,
-            sha256: socket.sent[0].payload.sha256
-        })
+    receive(channel, "COMPLETE", {
+        size: 32769,
+        sha256: socket.sent[0].payload.sha256
     });
 
     assert.equal(events.at(-1).state, "COMPLETE");
@@ -454,24 +480,20 @@ test("Yanlış SHA-256 başarı sayılmamalı", async t => {
         sender,
         events,
         openChannel,
-        createMessage
+        receive
     } = await setup(t);
 
     const channel = await openChannel();
 
     await sender.send();
 
-    channel.onmessage({
-        data: createMessage("ACK", {
-            nextIndex: 2
-        })
+    receive(channel, "ACK", {
+        nextIndex: 2
     });
 
-    channel.onmessage({
-        data: createMessage("COMPLETE", {
-            size: 32769,
-            sha256: "a".repeat(64)
-        })
+    receive(channel, "COMPLETE", {
+        size: 32769,
+        sha256: "a".repeat(64)
     });
 
     assert.equal(events.at(-1).state, "ERROR");
@@ -497,4 +519,315 @@ test("Helper koparsa bekleyen teklif temizlenmeli", async t => {
     socket.dispatchEvent(new Event("close"));
 
     assert.equal(sender.current, null);
+});
+
+// YENİ RESUME TESTLERİ
+
+// TEST 19
+test("RESUME_STATE gelmeden CHUNK gönderilmemeli", async t => {
+    const {
+        sender,
+        openChannel,
+        receive
+    } = await setup(t);
+
+    const channel = await openChannel(null);
+
+    const sending = sender.send();
+
+    assert.equal(
+        sender.current.state,
+        "WAITING_RESUME"
+    );
+
+    assert.equal(channel.sent.length, 0);
+
+    receive(channel, "RESUME_STATE", {
+        nextIndex: 0
+    });
+
+    await sending;
+
+    assert.equal(channel.sent.length, 3);
+});
+
+// TEST 20
+test("RESUME_STATE ile ilk eksik parçadan başlanmalı", async t => {
+    const {
+        sender,
+        openChannel
+    } = await setup(t);
+
+    const channel = await openChannel(1);
+
+    await sender.send();
+
+    assert.equal(channel.sent.length, 2);
+
+    const chunk =
+        LocalDropChunk.decodeChunk(channel.sent[0]);
+
+    assert.equal(chunk.chunkIndex, 1);
+    assert.equal(chunk.payloadLength, 1);
+
+    const end = JSON.parse(channel.sent[1]);
+
+    assert.equal(end.type, "FILE_END");
+});
+
+// TEST 21
+test("Geçersiz RESUME_STATE değerleri reddedilmeli", async t => {
+    const {
+        sender,
+        openChannel,
+        receive
+    } = await setup(t);
+
+    const channel = await openChannel(null);
+
+    for (const nextIndex of [-1, 3, 1.5, "1"]) {
+        receive(channel, "RESUME_STATE", {
+            nextIndex
+        });
+
+        assert.equal(
+            sender.current.resumeIndex,
+            undefined
+        );
+    }
+
+    receive(channel, "RESUME_STATE", {
+        nextIndex: 1
+    });
+
+    assert.equal(sender.current.resumeIndex, 1);
+});
+
+// TEST 22
+test("Yanlış cihaz ve transferden RESUME_STATE reddedilmeli", async t => {
+    const {
+        sender,
+        openChannel,
+        receive,
+        transferId
+    } = await setup(t);
+
+    const channel = await openChannel(null);
+
+    receive(
+        channel,
+        "RESUME_STATE",
+        { nextIndex: 1 },
+        crypto.randomUUID()
+    );
+
+    assert.equal(
+        sender.current.resumeIndex,
+        undefined
+    );
+
+    receive(
+        channel,
+        "RESUME_STATE",
+        { nextIndex: 1 },
+        transferId,
+        crypto.randomUUID()
+    );
+
+    assert.equal(
+        sender.current.resumeIndex,
+        undefined
+    );
+
+    receive(channel, "RESUME_STATE", {
+        nextIndex: 1
+    });
+
+    assert.equal(sender.current.resumeIndex, 1);
+});
+
+// TEST 23
+test("Tekrarlanan RESUME_STATE başlangıcı değiştirmemeli", async t => {
+    const {
+        sender,
+        openChannel,
+        receive
+    } = await setup(t);
+
+    const channel = await openChannel(1);
+
+    receive(channel, "RESUME_STATE", {
+        nextIndex: 0
+    });
+
+    assert.equal(sender.current.resumeIndex, 1);
+
+    await sender.send();
+
+    receive(channel, "RESUME_STATE", {
+        nextIndex: 2
+    });
+
+    assert.equal(sender.current.resumeIndex, 1);
+    assert.equal(channel.sent.length, 2);
+});
+
+// TEST 24
+test("Devam edilen aktarımda yalnızca yeni baytlar ölçülmeli", async t => {
+    const {
+        sender,
+        socket,
+        events,
+        openChannel,
+        receive
+    } = await setup(t);
+
+    const channel = await openChannel(1);
+
+    await sender.send();
+
+    assert.equal(sender.current.sentBytes, 1);
+    assert.equal(sender.current.acknowledgedChunks, 1);
+
+    receive(channel, "ACK", {
+        nextIndex: 2
+    });
+
+    receive(channel, "COMPLETE", {
+        size: 32769,
+        sha256: socket.sent[0].payload.sha256
+    });
+
+    const complete = events.at(-1);
+
+    assert.equal(complete.state, "COMPLETE");
+    assert.equal(complete.sentBytes, 1);
+    assert.equal(complete.resumeIndex, 1);
+
+    assert.ok(Number.isFinite(complete.seconds));
+    assert.ok(Number.isFinite(complete.mbps));
+
+    const expectedMbps = complete.seconds > 0
+        ? 8 / complete.seconds / 1000000
+        : 0;
+
+    assert.equal(complete.mbps, expectedMbps);
+});
+
+// TEST 25
+test("Tüm parçalar kayıtlıysa yalnızca FILE_END gönderilmeli", async t => {
+    const {
+        sender,
+        socket,
+        events,
+        openChannel,
+        receive
+    } = await setup(t);
+
+    const channel = await openChannel(2);
+
+    await sender.send();
+
+    assert.equal(channel.sent.length, 1);
+
+    const end = JSON.parse(channel.sent[0]);
+
+    assert.equal(end.type, "FILE_END");
+
+    assert.equal(sender.current.sentBytes, 0);
+    assert.equal(sender.current.finalAckReceived, false);
+
+    receive(channel, "ACK", {
+        nextIndex: 2
+    });
+
+    assert.equal(sender.current.finalAckReceived, true);
+
+    receive(channel, "COMPLETE", {
+        size: 32769,
+        sha256: socket.sent[0].payload.sha256
+    });
+
+    const complete = events.at(-1);
+
+    assert.equal(complete.state, "COMPLETE");
+    assert.equal(complete.sentBytes, 0);
+    assert.equal(complete.seconds, 0);
+    assert.equal(complete.mbps, 0);
+});
+
+// TEST 26
+test("Son ACK olmadan COMPLETE başarılı sayılmamalı", async t => {
+    const {
+        sender,
+        socket,
+        events,
+        openChannel,
+        receive
+    } = await setup(t);
+
+    const channel = await openChannel(2);
+
+    await sender.send();
+
+    receive(channel, "COMPLETE", {
+        size: 32769,
+        sha256: socket.sent[0].payload.sha256
+    });
+
+    assert.equal(events.at(-1).state, "ERROR");
+    assert.equal(sender.current, null);
+});
+
+// TEST 27
+test("RESUME_STATE beklerken iptal işlemi temizlenmeli", async t => {
+    const {
+        sender,
+        events,
+        openChannel
+    } = await setup(t);
+
+    const channel = await openChannel(null);
+
+    const sending = sender.send();
+
+    assert.equal(
+        sender.current.state,
+        "WAITING_RESUME"
+    );
+
+    sender.cancel();
+
+    await sending;
+
+    assert.equal(sender.current, null);
+    assert.equal(events.at(-1).state, "CANCELLED");
+
+    assert.equal(channel.sent.length, 1);
+
+    const cancel = JSON.parse(channel.sent[0]);
+
+    assert.equal(cancel.type, "CANCEL");
+});
+
+// TEST 28
+test("RESUME_STATE beklerken bağlantı koparsa duraklatılmalı", async t => {
+    const {
+        sender,
+        events,
+        openChannel
+    } = await setup(t);
+
+    const channel = await openChannel(null);
+
+    const sending = sender.send();
+
+    channel.readyState = "closed";
+    channel.onclose();
+
+    await sending;
+
+    assert.equal(sender.current, null);
+    assert.equal(events.at(-1).state, "PAUSED");
+    assert.equal(channel.sent.length, 0);
 });
